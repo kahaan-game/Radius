@@ -96,7 +96,12 @@ jobs:
             git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
             git add data/schedule-*.json
             git commit -m "Extend the daily schedule"
-            git push
+            for i in 1 2 3 4; do
+              git push && break
+              # main moved during the build: replay this commit on top, or keep main's schedule if it already has one
+              git pull --rebase || { git rebase --abort; echo "main already has a schedule; keeping it"; break; }
+              sleep $((i * 5))
+            done
           fi
       - name: Point the site at the Worker
         env:
