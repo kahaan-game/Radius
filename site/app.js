@@ -108,7 +108,7 @@
   /* ------------------------------------------------------------ autocomplete index */
   var manifestP = null;
   function shardKey(manifest, q) {
-    for (var L = Math.min(q.length, 10); L >= 2; L--) { if (manifest[q.slice(0, L)]) return q.slice(0, L); }
+    for (var L = Math.min(q.length, 10); L >= 1; L--) { if (manifest[q.slice(0, L)]) return q.slice(0, L); }
     return null;
   }
   function search(raw) {
