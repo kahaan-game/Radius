@@ -1,0 +1,19 @@
+name = "radius-api"
+main = "src/index.js"
+compatibility_date = "2026-01-01"
+workers_dev = true
+
+# Daily clean-up of device rows older than three days (00:30 UTC).
+[triggers]
+crons = ["30 0 * * *"]
+
+[vars]
+# The site's address, for example "https://radius.pages.dev". "*" allows any.
+ALLOWED_ORIGIN = "*"
+
+[[d1_databases]]
+binding = "DB"
+database_name = "radius"
+# Filled in by the deploy workflow; or paste the id from `wrangler d1 create radius`.
+database_id = "REPLACE_WITH_D1_ID"
+migrations_dir = "migrations"

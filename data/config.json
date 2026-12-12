@@ -1,0 +1,8 @@
+{
+  "epoch": "2026-12-13",
+  "seed": "radius-v1",
+  "modes": {
+    "india": { "country": "IN", "minPopulation": 100000, "capitals": false },
+    "world": { "minPopulation": 500000, "capitals": true }
+  }
+}

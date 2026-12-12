@@ -1,0 +1,8 @@
+.cache/
+node_modules/
+site/data/
+worker/.wrangler/
+worker/deploy.log
+__pycache__/
+*.pyc
+.DS_Store

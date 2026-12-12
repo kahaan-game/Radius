@@ -1,0 +1,5 @@
+# Extra targets, one GeoNames id per line (the number in a geonames.org/<id> link).
+# A place listed here becomes a target even if it is below the population limit.
+# India mode only takes Indian places from this list; World mode takes any.
+# Example:
+# 1253405   # Varanasi (already a target; shown only as the format)
