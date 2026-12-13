@@ -3,3 +3,15 @@
 # makes a poor puzzle. Anything after '#' is a comment.
 1262111   # Najafgarh: a part of Delhi
 1271458   # Gauriganj: a small town with a wrong population figure
+12165956   # Kallakurichi: a part of a bigger city, or a small place with a wrong population figure
+12501195   # Shahuwadi: a part of a bigger city, or a small place with a wrong population figure
+1259239   # Punāsa: a part of a bigger city, or a small place with a wrong population figure
+10834495   # Madhurampur Dehri: a part of a bigger city, or a small place with a wrong population figure
+12165955   # Mulugu: a part of a bigger city, or a small place with a wrong population figure
+1275610   # Bilimora: a part of a bigger city, or a small place with a wrong population figure
+1270576   # Gyānpur: a part of a bigger city, or a small place with a wrong population figure
+1261162   # Nowrangapur: a part of a bigger city, or a small place with a wrong population figure
+1255560   # Sūjāngarh: a part of a bigger city, or a small place with a wrong population figure
+1253133   # Virār: a part of a bigger city, or a small place with a wrong population figure
+1261809   # Narela: a part of a bigger city, or a small place with a wrong population figure
+1255783   # Rajpur Sonarpur: a part of a bigger city, or a small place with a wrong population figure
