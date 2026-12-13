@@ -130,11 +130,10 @@
           var e = sh.e[i];
           if (e[0].lastIndexOf(q, 0) === 0) hits.push(e);
         }
-        hits.sort(function (a, b) {
-          var ea = a[0] === q ? 0 : 1, eb = b[0] === q ? 0 : 1;
-          if (ea !== eb) return ea - eb;
-          return sh.p[b[2]][6] - sh.p[a[2]][6] || a[0].length - b[0].length;
-        });
+        // bigger places first; an exact name match counts as about 30 times bigger,
+        // so "addis" puts Addis Ababa above Addis, Louisiana but "delhi" still gives Delhi
+        var weight = function (e) { return Math.log(1 + sh.p[e[2]][6]) / Math.LN10 + (e[0] === q ? 1.5 : 0); };
+        hits.sort(function (a, b) { return weight(b) - weight(a) || a[0].length - b[0].length; });
         var seen = {}, items = [];
         for (var j = 0; j < hits.length && items.length < 7; j++) {
           var p = sh.p[hits[j][2]];
