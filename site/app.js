@@ -616,7 +616,7 @@
   function mulberry(a) { return function () { a |= 0; a = a + 0x6D2B79F5 | 0; var x = Math.imul(a ^ a >>> 15, 1 | a); x = x + Math.imul(x ^ x >>> 7, 61 | x) ^ x; return ((x ^ x >>> 14) >>> 0) / 4294967296; }; }
 
   /* ------------------------------------------------------------ views */
-  function render(html) { app.innerHTML = html; window.scrollTo(0, 0); }
+  function render(html) { app.innerHTML = html; window.scrollTo(0, 0); showVisits(); }  // every page redraws the footer, so put the count back
   function langBtn() { return '<button class="textbtn" id="lang" lang="' + (lang === 'hi' ? 'en' : 'hi') + '">' + esc(t('lang')) + '</button>'; }
   function bindLang() {
     var b = document.getElementById('lang');
