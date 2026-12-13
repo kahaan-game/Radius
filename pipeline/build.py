@@ -44,6 +44,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 # abandoned or destroyed.
 EXCLUDED_CODES = {"PPLX", "PPLH", "PPLQ", "PPLW", "PPLCH"}
 
+NEAR_INDIA_KM = 200    # India modes also take foreign places this close to India
 NEAREST = 100          # reference cities kept per target; rank 100+ scores nothing
 REF_POP = 100000       # a reference city has at least this many people
 SCHEDULE_DAYS = 730
@@ -236,6 +237,10 @@ def main():
     places = [r for r in rows if r["code"] not in EXCLUDED_CODES]
     print("  %d populated places, %d after removing city sections and historical places"
           % (len(rows), len(places)))
+    pool = india_pool(places)
+    for i, r in enumerate(places):
+        r["india"] = 1 if i in pool else 0
+    print("  %d places in India or within %d km of it" % (len(pool), NEAR_INDIA_KM))
     admin1 = read_admin1(args.geonames)
     countries = read_countries(args.geonames)
 
@@ -319,6 +324,27 @@ def main():
     ref_idx = np.nonzero(is_ref)[0]
     print("  %d reference cities of %d+ people" % (len(ref_idx), ref_pop))
     rlats, rlons, rids = lats[ref_idx], lons[ref_idx], ids_arr[ref_idx]
+    rin = np.array([places[int(i)]["india"] == 1 for i in ref_idx])
+    india_targets = set()
+    for mode, m in modes.items():
+        if m.get("country") == "IN":
+            india_targets |= eligible[mode] | set(schedules[mode])
+
+    def nearest(r, tid, mask=None):
+        d = geo.distances_km(r["lat"], r["lon"], rlats, rlons)
+        d[rids == tid] = np.inf
+        if mask is not None:
+            d[~mask] = np.inf
+        k = min(NEAREST, int(np.isfinite(d).sum()))
+        order = np.argpartition(d, k)[: k + 1] if k < len(d) else np.arange(len(d))
+        order = order[np.argsort(d[order])][:k]
+        out = []
+        for i in order:
+            p = places[int(ref_idx[int(i)])]
+            out.append([p["id"], p["name"], hi_of(p), p["cc"] + "." + p["a1"],
+                        round(p["lat"], 5), round(p["lon"], 5), round(float(d[i]), 2)])
+        return out
+
     tdir = os.path.join(args.out, "t")
     os.makedirs(tdir, exist_ok=True)
     for old in os.listdir(tdir):
@@ -326,21 +352,15 @@ def main():
     print("Building %d target packs ..." % len(targets))
     for n, tid in enumerate(targets):
         r = by_id[tid]
-        d = geo.distances_km(r["lat"], r["lon"], rlats, rlons)
-        d[rids == tid] = np.inf
-        k = min(NEAREST, len(d) - 1)
-        order = np.argpartition(d, k)[: k + 1]
-        order = order[np.argsort(d[order])][:k]
-        near = []
-        for i in order:
-            p = places[int(ref_idx[int(i)])]
-            near.append([p["id"], p["name"], hi_of(p), p["cc"] + "." + p["a1"],
-                         round(p["lat"], 5), round(p["lon"], 5), round(float(d[i]), 2)])
+        near = nearest(r, tid)
         pack = {
             "id": tid, "name": r["name"], "hi": hi_of(r), "a1": r["cc"] + "." + r["a1"], "cc": r["cc"],
             "lat": round(r["lat"], 5), "lon": round(r["lon"], 5), "pop": r["pop"],
             "near": near,
         }
+        # India modes rank only against cities in India or close to it
+        if tid in india_targets and r["cc"] == "IN":
+            pack["nearIN"] = nearest(r, tid, rin)
         write_json(os.path.join(tdir, "%d.json" % tid), pack)
         if (n + 1) % 100 == 0:
             print("  %d / %d" % (n + 1, len(targets)))
@@ -356,6 +376,7 @@ def main():
         "lat": [round(float(x), 4) for x in rlats],
         "lon": [round(float(x), 4) for x in rlons],
         "people": [int(places[int(i)]["pop"]) for i in ref_idx],
+        "india": [int(x) for x in rin],
     })
 
     meta = {
@@ -372,6 +393,33 @@ def main():
     print("Done.")
 
 
+def india_pool(places, km=NEAR_INDIA_KM):
+    """Indexes of places in India or within `km` of an Indian place.
+
+    GeoNames has no borders, but Indian towns and villages line the border
+    closely, so the distance to the nearest Indian place stands in for the
+    distance to India."""
+    pool = {i for i, r in enumerate(places) if r["cc"] == "IN"}
+    cells = {(round(r["lat"], 1), round(r["lon"], 1)) for r in places if r["cc"] == "IN"}
+    if not cells:
+        return pool
+    ilat = np.radians(np.array([c[0] for c in cells]))
+    ilon = np.radians(np.array([c[1] for c in cells]))
+    pad = km / 111.0 + 1
+    lo_lat, hi_lat = np.degrees(ilat.min()) - pad, np.degrees(ilat.max()) + pad
+    lo_lon, hi_lon = np.degrees(ilon.min()) - pad - 2, np.degrees(ilon.max()) + pad + 2
+    cand = [i for i, r in enumerate(places) if r["cc"] != "IN"
+            and lo_lat <= r["lat"] <= hi_lat and lo_lon <= r["lon"] <= hi_lon]
+    for start in range(0, len(cand), 500):
+        chunk = cand[start:start + 500]
+        p = np.radians(np.array([places[i]["lat"] for i in chunk]))[:, None]
+        l = np.radians(np.array([places[i]["lon"] for i in chunk]))[:, None]
+        cosc = np.sin(p) * np.sin(ilat) + np.cos(p) * np.cos(ilat) * np.cos(l - ilon)
+        dmin = geo.R_KM * np.arccos(np.clip(cosc.max(axis=1), -1.0, 1.0))
+        pool.update(i for i, d in zip(chunk, dmin) if d <= km)
+    return pool
+
+
 def write_json(path, obj):
     os.makedirs(os.path.dirname(path), exist_ok=True)
     with open(path, "w", encoding="utf-8") as f:
@@ -386,7 +434,8 @@ def build_names(places, hi_of, outdir, shard_max=2500, prefix=2):
     """Prefix shards for autocomplete.
 
     Each entry is [normalised name, shown name or "" if it is the main name, place index].
-    Each shard carries its own place table: [id, name, hindi, admin1 key, lat, lon, population].
+    Each shard carries its own place table: [id, name, hindi, admin1 key, lat, lon, population,
+    1 if the place is in India or within NEAR_INDIA_KM of it].
     A shard bigger than SHARD_MAX is split one character deeper; the parent keeps the
     entries too short to split plus the most populous matches, so short queries still work.
     """
@@ -429,7 +478,7 @@ def build_names(places, hi_of, outdir, shard_max=2500, prefix=2):
                 r = places[pi]
                 pidx[pi] = len(table)
                 table.append([r["id"], r["name"], hi_of(r), r["cc"] + "." + r["a1"],
-                              round(r["lat"], 4), round(r["lon"], 4), r["pop"]])
+                              round(r["lat"], 4), round(r["lon"], 4), r["pop"], r.get("india", 0)])
             rows.append([k, shown, pidx[pi]])
         fname = "%d.json" % len(manifest)
         manifest[key] = fname
@@ -447,8 +496,13 @@ def build_names(places, hi_of, outdir, shard_max=2500, prefix=2):
             else:
                 children[it[0][: depth + 1]].append(it)
         top = sorted(items, key=lambda it: -places[it[2]]["pop"])[:TOP_IN_PARENT]
+        # and the most populous India-mode places, so short queries work there too
+        top += sorted((it for it in items if places[it[2]].get("india")), key=lambda it: -places[it[2]]["pop"])[:TOP_IN_PARENT]
         keep = {id(x) for x in short}
-        parent = short + [t for t in top if id(t) not in keep]
+        parent = list(short)
+        for t in top:
+            if id(t) not in keep:
+                keep.add(id(t)); parent.append(t)
         emit(key, parent)
         for ck, citems in children.items():
             split(ck, citems, depth + 1)

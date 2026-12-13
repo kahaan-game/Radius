@@ -10,7 +10,9 @@ first. The home page links three games:
 
 Radius and Relay each have two modes, **India** and **World**:
 
-- **India:** starts from Indian cities of 100,000 people or more.
+- **India:** starts from Indian cities of 100,000 people or more. Search offers,
+  and scoring counts, only places in India or within about 200 km of it (so
+  Lahore, Kathmandu, Dhaka or Jaffna count, Lisbon does not).
 - **World:** starts from national capitals and cities of 500,000 or more.
 - One sheet a day for everyone, changing at midnight India time.
 

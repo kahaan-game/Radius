@@ -123,7 +123,8 @@
     for (var L = Math.min(q.length, 10); L >= 1; L--) { if (manifest[q.slice(0, L)]) return q.slice(0, L); }
     return null;
   }
-  function search(raw) {
+  // india: offer only places in India or close to it (the India-mode pool).
+  function search(raw, india) {
     var q = G.normName(raw);
     if (q.length < 2) return Promise.resolve({ q: q, items: [] });
     manifestP = manifestP || getJSON('names/manifest.json');
@@ -144,6 +145,7 @@
         for (var j = 0; j < hits.length && items.length < 7; j++) {
           var p = sh.p[hits[j][2]];
           if (seen[p[0]]) continue;
+          if (india && !p[7]) continue;
           seen[p[0]] = 1;
           items.push({ id: p[0], name: p[1], hi: p[2], a1: p[3], cc: p[3].split('.')[0], lat: p[4], lon: p[5], via: hits[j][1] });
         }
@@ -151,6 +153,11 @@
       });
     });
   }
+
+  /* India modes stay in and around India: search offers only places in India or
+     within about 200 km of it, and picks and hops are ranked against those
+     cities only (the build marks them). */
+  function inIndia(mode) { return area(mode) === 'india'; }
 
   /* ------------------------------------------------------------ scoring */
   // Radius: a pick's rank is how many reference cities are closer to the
@@ -185,14 +192,17 @@
   // Relay: rank of a hop among reference cities of the mode's size.
   function refsFor(mode) {
     return getJSON('refs.json').then(function (R) {
-      var min = (meta.rankPopulation && meta.rankPopulation[mode]) || R.pop;
+      var min = (meta.rankPopulation && meta.rankPopulation[mode]) || R.pop, ind = inIndia(mode), k = min + ':' + ind;
       if (!R.__by) R.__by = {};
-      if (!R.__by[min]) {
+      if (!R.__by[k]) {
         var lat = [], lon = [], id = [];
-        for (var i = 0; i < R.id.length; i++) if (R.people[i] >= min) { lat.push(R.lat[i]); lon.push(R.lon[i]); id.push(R.id[i]); }
-        R.__by[min] = { lat: lat, lon: lon, id: id, pop: min };
+        for (var i = 0; i < R.id.length; i++) {
+          if (R.people[i] < min || (ind && R.india && !R.india[i])) continue;
+          lat.push(R.lat[i]); lon.push(R.lon[i]); id.push(R.id[i]);
+        }
+        R.__by[k] = { lat: lat, lon: lon, id: id, pop: min };
       }
-      return R.__by[min];
+      return R.__by[k];
     });
   }
   function hopRank(refs, from, to, d) {
@@ -704,6 +714,8 @@
     render('<p class="loading">' + esc(t('loading')) + '</p>');
     Promise.all([targetFor(mode, idx), game === 'relay' ? refsFor(mode) : null]).then(function (a) {
       var pack = a[0];
+      // India mode ranks against cities in or near India only (the pack's nearIN list)
+      if (inIndia(mode) && pack.nearIN) pack = Object.assign({}, pack, { near: pack.nearIN });
       var key = playKey(mode, iso);
       var rec = store.plays[key] || (store.plays[key] = game === 'relay' ? { hops: [], done: false, practice: practice } : { picks: [], done: false, practice: practice });
       current = { mode: mode, game: game, iso: iso, idx: idx, pack: pack, refs: a[1], rec: rec, key: key, practice: practice };
@@ -756,7 +768,9 @@
       current.rec.picks.push(slim(it));
       save();
       drawPlay(it.id);
-      focusInput();
+      // the fifth pick ends the sheet: show the results after a short beat
+      if (current.rec.picks.length >= 5) { var c5 = current; setTimeout(function () { if (current === c5 && !c5.rec.done) finish(); }, 700); }
+      else focusInput();
     });
   }
   function slim(it) { return { id: it.id, name: it.name, hi: it.hi, a1: it.a1, cc: it.cc, lat: it.lat, lon: it.lon }; }
@@ -789,7 +803,7 @@
       var v = input.value, my = ++token;
       msg.textContent = '';
       timer = setTimeout(function () {
-        search(v).then(function (res) {
+        search(v, inIndia(current.mode)).then(function (res) {
           if (my !== token) return;
           items = res.items; active = items.length ? 0 : -1;
           if (!items.length && res.q.length >= 2) msg.textContent = t('noMatch');
@@ -811,7 +825,7 @@
 
   function finish() {
     var c = current, rec = c.rec;
-    if (!rec.picks.length) return;
+    if (!rec.picks.length || rec.done) return;
     var s = scorePicks(c.pack, rec.picks);
     rec.score = s.total; rec.done = true; rec.practice = c.practice;
     rec.at = Date.now();
