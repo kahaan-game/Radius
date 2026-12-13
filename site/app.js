@@ -145,7 +145,7 @@
         for (var j = 0; j < hits.length && items.length < 7; j++) {
           var p = sh.p[hits[j][2]];
           if (seen[p[0]]) continue;
-          if (india && !p[7]) continue;
+          if (india && p[7] === 0) continue; // older index files have no flag: keep everything
           seen[p[0]] = 1;
           items.push({ id: p[0], name: p[1], hi: p[2], a1: p[3], cc: p[3].split('.')[0], lat: p[4], lon: p[5], via: hits[j][1] });
         }
