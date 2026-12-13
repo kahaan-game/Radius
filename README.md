@@ -5,8 +5,8 @@ first. The home page links three games:
 
 - **Kahaan** (a separate game, at https://kahaan-game.github.io/kahan/).
 - **Radius:** one place a day; name up to five towns near it.
-- **Relay:** start from the day's town and keep naming a town near the last
-  one, as far as you can.
+- **Relay:** start from the day's town and name a town near the last one,
+  ten times over, scoring each hop by how close it lands.
 
 Radius and Relay each have two modes, **India** and **World**:
 
@@ -38,16 +38,28 @@ Delhi's crowded plain and close in Rajasthan.
 ## How Relay works
 
 1. The sheet starts at the day's town.
-2. You name a town near it, then a town near that one, and so on. Each hop is
-   ranked against reference cities (100,000+ in India mode, 500,000+ in World
-   mode), counted from the place you hopped from:
-   - fewer than 10 closer: 10 points;
-   - 10 to 24 closer: 5 points;
-   - 25 or more: the relay ends there.
-3. You can stop at any time with **Finish here**. The relay ends by itself
-   after 30 hops, so the most is 300.
-4. The results chart draws the path from the start, and the share card shows
-   the chain as beads (● 10, ◐ 5, ✕ the hop that ended it), never the places.
+2. You name a town near it, then a town near that one, ten hops in all. A far
+   hop never ends the run.
+3. Each hop scores 0 to 100 on the same curve as Radius, counted from the place
+   you hopped from and ranked against reference cities (100,000+ in India mode,
+   500,000+ in World mode). Ten hops, 1,000 points in all.
+4. After each hop the sheet says plainly how it went, for example
+   "Rohtak, 68 km, 82 points".
+5. The results chart draws the path from the start.
+
+## Sharing
+
+The share text never names a place. It gives the game and mode icons, the date,
+one coloured square per pick or hop, and the total:
+
+```
+📡 Radius 🇮🇳 India · 13 Dec 2026
+🟩🟩🟨🟧🟥
+305/500 · Surveyor
+```
+
+🟩 75 points or more, 🟨 50 to 74, 🟧 25 to 49, 🟥 under 25, ⬜ not played. The
+share picture uses the same colours.
 
 ## Both games
 
@@ -63,7 +75,8 @@ Delhi's crowded plain and close in Rajasthan.
   | 0–20 | Rambler | घुमक्कड़ | grey |
 
 - The Radius share card shows the date, mode, band, score and a sonar disc with
-  five pings, a better pick sitting nearer the centre, never the answers.
+  five pings coloured like the share squares, a better pick sitting nearer the
+  centre, never the answers. The Relay card shows ten coloured squares.
 - Streaks live in the browser, per mode. **Practice** replays past sheets
   without counting them or touching the streak.
 - The chart is an azimuthal equidistant disc centred on the target, so every

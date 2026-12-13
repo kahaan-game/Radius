@@ -27,9 +27,9 @@
     if (rank >= LAST_RANK) return 0;
     return Math.round(100 / (1 + Math.pow(rank / HALF_RANK, 1.5)));
   }
-  /* Relay: points for one hop. Fewer than 10 closer: 10. 10 to 24: 5.
-     25 or more ends the run. Must match hop() in pipeline/geo.py. */
-  function hop(rank) { return rank < 10 ? 10 : rank < 25 ? 5 : 0; }
+  /* Relay: points for one hop, on the same curve as Radius, with `rank`
+     counted from the place the hop starts at. Must match hop() in pipeline/geo.py. */
+  function hop(rank) { return points(rank); }
 
   /* Must match norm_name() in pipeline/build.py. */
   var SPECIAL = { 'ß': 'ss', 'ø': 'o', 'Ø': 'o', 'æ': 'ae', 'Æ': 'ae', 'œ': 'oe', 'Œ': 'oe', 'đ': 'd', 'Đ': 'd',

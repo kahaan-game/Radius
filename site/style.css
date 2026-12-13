@@ -247,3 +247,8 @@ table.tally { width: 100%; border-collapse: collapse; font-size: 16px; }
 .loading { padding: 80px 0; text-align: center; font-family: var(--display); font-style: italic; color: var(--muted); }
 .foot { font-size: 12px; color: var(--muted); margin: 0; }
 .foot a { color: inherit; }
+
+/* coloured point squares (match the share text) */
+.sq{display:inline-block;width:12px;height:12px;border-radius:2px;margin-right:6px;vertical-align:-1px;border:1px solid rgba(0,0,0,.25)}
+.squares{margin:.4rem 0;line-height:1}.squares .sq{width:18px;height:18px;margin-right:5px}
+.lasthop{display:flex;align-items:center;gap:6px;font-size:17px;padding:.55rem 0;margin:0 0 .4rem;border-bottom:1px solid var(--grid)}

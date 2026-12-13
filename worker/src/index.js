@@ -42,7 +42,7 @@ function validDay(day, allowPast) {
   if (allowPast) return day <= istDay(0);
   return day === istDay(0) || day === istDay(-1);
 }
-function validScore(s) { return Number.isInteger(s) && s >= 0 && s <= 500; }
+function validScore(s, mode) { return Number.isInteger(s) && s >= 0 && s <= (String(mode).indexOf('relay-') === 0 ? 1000 : 500); }
 
 async function percentile(db, day, mode, score) {
   const r = await db.prepare(
@@ -65,7 +65,7 @@ export default {
         let b;
         try { b = await req.json(); } catch { return json({ error: 'bad json' }, 400, h); }
         const { mode, day, score, device } = b || {};
-        if (!MODES.has(mode) || !validDay(day, false) || !validScore(score) ||
+        if (!MODES.has(mode) || !validDay(day, false) || !validScore(score, mode) ||
             typeof device !== 'string' || device.length < 8 || device.length > 64) {
           return json({ error: 'bad request' }, 400, h);
         }
@@ -84,7 +84,7 @@ export default {
       }
       if (url.pathname === '/api/rank' && req.method === 'GET') {
         const mode = url.searchParams.get('mode'), day = url.searchParams.get('day'), score = Number(url.searchParams.get('score'));
-        if (!MODES.has(mode) || !validDay(day, true) || !validScore(score)) return json({ error: 'bad request' }, 400, h);
+        if (!MODES.has(mode) || !validDay(day, true) || !validScore(score, mode)) return json({ error: 'bad request' }, 400, h);
         return json(await percentile(env.DB, day, mode, score), 200, h);
       }
       if (url.pathname === '/api/hist' && req.method === 'GET') {

@@ -14,7 +14,13 @@
   var G = window.RadiusGeo;
   var GAMES = { radius: ['india', 'world'], relay: ['relay-india', 'relay-world'] };
   var KAHAAN = 'https://kahaan-game.github.io/kahan/';
-  var MAX_HOPS = 30;
+  var MAX_HOPS = 10;
+  // Points shown as four colours, in the game and in the share text.
+  var TIER_EMOJI = ['\uD83D\uDFE9', '\uD83D\uDFE8', '\uD83D\uDFE7', '\uD83D\uDFE5'];   // green, yellow, orange, red squares
+  var TIER_COLOR = ['#3b8a4c', '#d6a21e', '#e2742b', '#c23a2b'];
+  function tier(pts) { return pts >= 75 ? 0 : pts >= 50 ? 1 : pts >= 25 ? 2 : 3; }
+  var GAME_ICON = { radius: '\uD83D\uDCE1', relay: '\uD83C\uDFC3' };       // satellite dish, runner
+  var AREA_ICON = { india: '\uD83C\uDDEE\uD83C\uDDF3', world: '\uD83C\uDF0D' }; // Indian flag, globe
   function gameOf(mode) { return mode.indexOf('relay-') === 0 ? 'relay' : 'radius'; }
   function area(mode) { return mode.replace('relay-', ''); }
   var DATA = 'data/';
@@ -211,18 +217,8 @@
     for (var i = 0; i < TX.bands.length; i++) if (pct >= TX.bands[i].min) return TX.bands[i];
     return TX.bands[TX.bands.length - 1];
   }
-  function dots(rows) {
-    var s = '';
-    for (var i = 0; i < 5; i++) {
-      var r = rows[i];
-      s += !r || r.pts === 0 ? '○' : r.pts >= 60 ? '●' : '◐';
-    }
-    return s;
-  }
-  function relayDots(rec) {
-    var s = (rec.hops || []).map(function (h) { return h.pts === 10 ? '●' : '◐'; }).join('');
-    return s + (rec.broke ? '✕' : '');
-  }
+  function squares(list) { return list.map(function (pts) { return pts == null ? '\u2B1C' : TIER_EMOJI[tier(pts)]; }).join(''); }
+  function sq(pts) { return '<i class="sq" style="background:' + TIER_COLOR[tier(pts)] + '" aria-hidden="true"></i>'; }
 
   /* ------------------------------------------------------------ score server */
   function api(path, body) {
@@ -547,34 +543,40 @@
         g.setLineDash([2, 6]); g.strokeStyle = text; g.lineWidth = 2;
         if (pt != null) { g.beginPath(); g.moveTo(cx, cy); g.lineTo(x, y); g.stroke(); }
         g.setLineDash([]);
+        var col = pt == null ? muted : TIER_COLOR[tier(pt)];
         if (pt == null || pt === 0) {
-          g.strokeStyle = brick; g.lineWidth = 4; g.beginPath(); g.arc(x, y, 13, 0, Math.PI * 2); g.stroke();
+          g.strokeStyle = col; g.lineWidth = 5; g.beginPath(); g.arc(x, y, 14, 0, Math.PI * 2); g.stroke();
         } else {
-          g.strokeStyle = brick; g.globalAlpha = .45; g.lineWidth = 3; g.beginPath(); g.arc(x, y, 26, 0, Math.PI * 2); g.stroke(); g.globalAlpha = 1;
-          g.fillStyle = brick; g.beginPath(); g.arc(x, y, 14, 0, Math.PI * 2); g.fill();
+          g.strokeStyle = col; g.globalAlpha = .5; g.lineWidth = 4; g.beginPath(); g.arc(x, y, 28, 0, Math.PI * 2); g.stroke(); g.globalAlpha = 1;
+          g.fillStyle = col; g.beginPath(); g.arc(x, y, 16, 0, Math.PI * 2); g.fill();
+          g.strokeStyle = ink; g.lineWidth = 2; g.stroke();
         }
       });
     } else {
-      // relay: beads on a cord, 15 to a row
-      var beads = info.beads, n = beads.length, per = 15, rows = Math.max(1, Math.ceil(n / per));
-      var gap = 46, y0 = top + 120 + (2 - rows) * 34;
-      for (var row = 0; row < rows; row++) {
-        var seg = beads.slice(row * per, row * per + per), wdt = (seg.length - 1) * gap, x0 = W / 2 - wdt / 2, y = y0 + row * 80;
-        g.strokeStyle = text; g.lineWidth = 2; g.setLineDash([2, 6]);
-        g.beginPath(); g.moveTo(x0, y); g.lineTo(x0 + wdt, y); g.stroke(); g.setLineDash([]);
-        seg.forEach(function (b, k) {
-          var x = x0 + k * gap;
-          if (b === '✕') { g.strokeStyle = brick; g.lineWidth = 5; g.beginPath(); g.moveTo(x - 12, y - 12); g.lineTo(x + 12, y + 12); g.moveTo(x + 12, y - 12); g.lineTo(x - 12, y + 12); g.stroke(); return; }
-          g.fillStyle = paper; g.strokeStyle = ink; g.lineWidth = 3; g.beginPath(); g.arc(x, y, 14, 0, Math.PI * 2); g.fill(); g.stroke();
-          g.fillStyle = brick; g.beginPath();
-          if (b === '●') g.arc(x, y, 12, 0, Math.PI * 2); else g.arc(x, y, 12, Math.PI / 2, Math.PI * 1.5);
-          g.fill();
-        });
+      // relay: one coloured square per hop, empty outlines for hops not played
+      var size = 62, gap = 14, n = MAX_HOPS, wdt = n * size + (n - 1) * gap, x0 = W / 2 - wdt / 2, y0 = top + 110;
+      g.strokeStyle = text; g.lineWidth = 2; g.setLineDash([2, 6]);
+      g.beginPath(); g.moveTo(x0, y0 + size / 2); g.lineTo(x0 + wdt, y0 + size / 2); g.stroke(); g.setLineDash([]);
+      for (var k = 0; k < n; k++) {
+        var x = x0 + k * (size + gap), pt = info.pts[k];
+        g.fillStyle = pt == null ? paper : TIER_COLOR[tier(pt)];
+        g.fillRect(x, y0, size, size);
+        g.strokeStyle = pt == null ? muted : ink; g.lineWidth = pt == null ? 2 : 3;
+        g.strokeRect(x, y0, size, size);
       }
-      if (!n) { g.fillStyle = muted; font('400', 40, disp); g.fillText('—', W / 2, y0 + 12); }
+      // colour key
+      font('400', 26, sans);
+      var keys = ['\u2265 75', '50\u201374', '25\u201349', '< 25'], kw = keys.map(function (k) { return g.measureText(k).width + 30; });
+      var kx = W / 2 - (kw.reduce(function (a, b) { return a + b; }, 0) + 28 * 3) / 2, ky = y0 + size + 50;
+      g.textAlign = 'left';
+      keys.forEach(function (k, j) {
+        g.fillStyle = TIER_COLOR[j]; g.fillRect(kx, ky - 19, 20, 20);
+        g.fillStyle = muted; g.fillText(k, kx + 30, ky); kx += kw[j] + 28;
+      });
+      g.textAlign = 'center';
       // stats
       g.fillStyle = text; font('500', 38, sans);
-      g.fillText(info.hopsText + '   ·   ' + info.kmText, W / 2, top + 330);
+      g.fillText(info.hopsText + '   ·   ' + info.kmText, W / 2, top + 300);
     }
 
     // score and band
@@ -807,24 +809,24 @@
     var c = current, h = c.rec.hops;
     return h.length ? h[h.length - 1].p : { id: c.pack.id, name: c.pack.name, hi: c.pack.hi, a1: c.pack.a1, cc: c.pack.cc, lat: c.pack.lat, lon: c.pack.lon };
   }
-  function hopRow(h, i, from) {
-    return '<li class="' + (h.broke ? 'bad' : '') + '"><span><span class="pn">' + esc(placeName(h.p)) + '</span><span class="pr">' + esc(fmtKm(h.d)) + ' ' + esc(t('km')) + ' · ' + esc(t('closerN', { n: num(h.rank) })) +
-      (from ? ' · ' + esc(placeName(from)) + ' →' : '') + '</span></span><span class="hp">' + (h.broke ? '✕' : '+' + num(h.pts)) + '</span></li>';
+  function hopRow(h, i) {
+    return '<li><span><span class="pn">' + esc(placeName(h.p)) + '</span><span class="pr">' + esc(t('hopN', { n: num(i + 1) })) + ' · ' + esc(fmtKm(h.d)) + ' ' + esc(t('km')) + '</span></span>' +
+      '<span class="hp">' + sq(h.pts) + esc(t('ptsN', { n: num(h.pts) })) + '</span></li>';
   }
   function drawRelay(newId, note) {
+    var last = newId && current.rec.hops.length ? current.rec.hops[current.rec.hops.length - 1] : null;
     var c = current, rec = c.rec, from = lastPlace(), s = relayScore(rec);
     var list = rec.hops.map(function (h, i) { return hopRow(h, i); }).reverse().join('');
     render(header() +
       '<p class="lede">' + esc(t('nameNear', { place: placeName(from) })) +
-      '<small>' + esc(t('relayRules', { pop: fmtPop(c.refs.pop), max: num(MAX_HOPS) })) + '</small></p>' +
+      '<small>' + esc(t('relayRules', { max: num(MAX_HOPS) })) + '</small></p>' +
       relayChart(c.pack, rec, { newId: newId }) +
+      (last ? '<p class="lasthop" role="status">' + sq(last.pts) + '<span>' + esc(t('lastHop', { place: placeName(last.p), km: fmtKm(last.d), pts: num(last.pts) })) + '</span></p>' : '') +
       '<div class="baton"><span class="eyebrow">' + esc(t('batonAt')) + '</span><b>' + esc(placeName(from)) + '</b>' +
-      '<span class="tallyline">' + esc(hopsText(s.hops)) + ' · ' + esc(t('kmN', { km: fmtKm(s.km) })) + ' · ' + esc(num(s.total)) + ' / ' + esc(num(MAX_HOPS * 10)) + '</span></div>' +
+      '<span class="tallyline">' + esc(t('hopOf', { n: num(s.hops + 1), max: num(MAX_HOPS) })) + ' · ' + esc(num(s.total)) + ' / ' + esc(num(MAX_HOPS * 100)) + ' · ' + esc(t('kmN', { km: fmtKm(s.km) })) + '</span></div>' +
       inputField(false, note || '') +
-      (list ? '<ol class="hops" reversed>' + list + '</ol>' : '') +
-      '<button class="btn" id="stop"' + (rec.hops.length ? '' : ' disabled') + '>' + esc(t('finishHere')) + '</button>' +
+      (list ? '<ol class="hops">' + list + '</ol>' : '') +
       foot());
-    document.getElementById('stop').onclick = function () { endRelay('stopped'); };
     bindSearch(function (it) {
       if (it.id === c.pack.id || rec.hops.some(function (h) { return h.p.id === it.id; })) return t('inRelay');
       return '';
@@ -832,11 +834,6 @@
       var p = slim(it), prev = lastPlace();
       var d = G.dist(prev.lat, prev.lon, p.lat, p.lon);
       var rank = hopRank(c.refs, prev, p, d), pts = G.hop(rank);
-      if (!pts) {
-        rec.broke = { p: p, d: d, rank: rank, pts: 0, broke: true, from: prev.id };
-        endRelay('broke');
-        return;
-      }
       rec.hops.push({ p: p, d: d, rank: rank, pts: pts });
       save();
       if (rec.hops.length >= MAX_HOPS) { endRelay('full'); return; }
@@ -858,7 +855,7 @@
   function viewResults(reveal) {
     var c = current, p = c.pack, rec = c.rec, relay = c.game === 'relay';
     var s = relay ? null : scorePicks(p, rec.picks);
-    var total = relay ? relayScore(rec).total : s.total, max = relay ? MAX_HOPS * 10 : 500;
+    var total = relay ? relayScore(rec).total : s.total, max = relay ? MAX_HOPS * 100 : 500;
     var b = band(rec.pct);
     var standing;
     if (rec.pct != null) standing = t(c.practice ? 'betterPast' : 'better', { p: num(Math.round(rec.pct)) });
@@ -871,10 +868,10 @@
     var body;
     if (relay) {
       var rs = relayScore(rec), from = { name: p.name, hi: p.hi };
-      var endLine = rec.end === 'broke' && rec.broke ? t('relayBroke', { place: placeName(rec.broke.p), from: placeName(rec.hops.length ? rec.hops[rec.hops.length - 1].p : p), n: num(rec.broke.rank) })
-        : rec.end === 'full' ? t('relayFull', { n: num(MAX_HOPS) }) : t('relayStopped', { place: placeName(lastPlace()) });
-      var all = rec.hops.slice(); if (rec.broke) all.push(rec.broke);
+      var endLine = rec.hops.length >= MAX_HOPS ? t('relayFull', { n: num(MAX_HOPS) }) : t('relayStopped', { place: placeName(lastPlace()) });
+      var all = rec.hops.slice();
       body = '<p class="endline">' + esc(endLine) + '</p>' +
+        '<p class="squares" aria-hidden="true">' + rec.hops.map(function (h) { return sq(h.pts); }).join('') + '</p>' +
         '<div class="stats"><span><b>' + esc(num(rs.hops)) + '</b>' + esc(t('hops')) + '</span><span><b>' + esc(t('kmN', { km: fmtKm(rs.km) })) + '</b>' + esc(t('covered')) + '</span></div>' +
         '<section class="section"><span class="eyebrow">' + esc(t('relayPath')) + '</span><ol class="hops">' +
         '<li class="start"><span><span class="pn">' + esc(placeName(from)) + '</span><span class="pr">' + esc(t('start')) + '</span></span><span class="hp"></span></li>' +
@@ -963,26 +960,30 @@
   function shareInfo() {
     var c = current, rec = c.rec, relay = c.game === 'relay';
     var info = {
-      game: c.game, gameName: t(c.game), modeName: t(area(c.mode)), date: fmtDate(c.iso), band: band(rec.pct), practice: c.practice,
+      game: c.game, gameName: t(c.game), area: area(c.mode), modeName: t(area(c.mode)), date: fmtDate(c.iso), band: band(rec.pct), practice: c.practice,
       url: C.shareUrl || (location.origin + location.pathname)
     };
     if (relay) {
       var rs = relayScore(rec);
-      info.score = rs.total; info.max = MAX_HOPS * 10; info.beads = relayDots(rec).split('');
-      info.dots = relayDots(rec);
+      info.score = rs.total; info.max = MAX_HOPS * 100;
+      info.pts = rec.hops.map(function (h) { return h.pts; });
       info.hopsText = hopsText(rs.hops);
       info.kmText = t('kmN', { km: fmtKm(rs.km) });
     } else {
       var s = scorePicks(c.pack, rec.picks);
-      info.score = s.total; info.max = 500; info.dots = dots(s.rows);
+      info.score = s.total; info.max = 500;
       info.pts = [0, 1, 2, 3, 4].map(function (i) { return s.rows[i] ? s.rows[i].pts : null; });
     }
     return info;
   }
+  // e.g.  📡 Radius 🇮🇳 India · 13 Dec 2026
+  //       🟩🟩🟨🟧🟥
+  //       305/500 · Surveyor
   function shareText(i) {
-    var line2 = (i.band ? (lang === 'hi' ? i.band.hi : i.band.en) + ' · ' : '') + num(i.score) + '/' + num(i.max) +
-      (i.game === 'relay' ? ' · ' + i.hopsText + ' · ' + i.kmText : '') + (i.practice ? ' · ' + t('practice') : '');
-    return i.gameName + ' · ' + i.modeName + ' · ' + i.date + '\n' + line2 + '\n' + i.dots + '\n' + i.url;
+    var line3 = num(i.score) + '/' + num(i.max) + (i.game === 'relay' ? ' · ' + i.kmText : '') +
+      (i.band ? ' · ' + (lang === 'hi' ? i.band.hi : i.band.en) : '') + (i.practice ? ' · ' + t('practice') : '');
+    return GAME_ICON[i.game] + ' ' + i.gameName + ' ' + AREA_ICON[i.area] + ' ' + i.modeName + ' · ' + i.date + '\n' +
+      squares(i.pts) + '\n' + line3 + '\n' + i.url;
   }
   var cardCanvas = null;
   function drawCard(info) {

@@ -53,5 +53,5 @@ def points(rank):
 
 
 def hop(rank):
-    """Relay: points for one hop. Fewer than 10 closer: 10. 10 to 24: 5. 25 or more ends the run."""
-    return 10 if rank < 10 else 5 if rank < 25 else 0
+    """Relay: points for one hop, on the same curve as Radius, ranked from the place hopped from."""
+    return points(rank)
