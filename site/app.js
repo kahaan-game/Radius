@@ -633,12 +633,14 @@
      page), with no cookies. The footer shows the visits to all three added up.
      A page that has had no visit yet answers 404 (counted as 0), and a new visit
      takes a few seconds to reach the count, so the footer asks again later. */
-  var counted = {}, visitTotal = 0;
+  var counted = {}, visitTotal = 0, visitAll = 0;
   function basePath() { return location.pathname.replace(/index\.html$/, '').replace(/\/?$/, '/'); }
   function statPath(game) { return basePath() + (game || ''); }
   function showVisits() {
     var el = document.getElementById('visits');
-    if (el && visitTotal > 0) el.textContent = ' \u00b7 ' + t('visits', { n: num(visitTotal) });
+    if (!el) return;
+    if (visitTotal > 0) el.textContent = ' \u00b7 ' + t('visits', { n: num(visitTotal) });
+    else if (visitAll > 0) el.textContent = ' \u00b7 ' + t('visitsAll', { n: num(visitAll) });
   }
   function fetchVisits() {
     var paths = [statPath(''), statPath('radius'), statPath('relay')];
@@ -649,6 +651,16 @@
       var total = n[0] + n[1] + n[2];
       if (total > visitTotal) visitTotal = total;
       showVisits();
+      // GoatCounter keeps a counter answer for up to four hours, so a page with no
+      // visits yet can stay at "not found" for a while: then show the total for the
+      // whole GoatCounter site (this game and Kahaan) instead of nothing.
+      if (!visitTotal && !counted.__total) {
+        counted.__total = 1;
+        fetch(C.counter + '/counter/TOTAL.json').then(function (r) { return r.ok ? r.json() : null; }).then(function (d) {
+          var all = d && d.count ? parseInt(String(d.count).replace(/[^0-9]/g, ''), 10) || 0 : 0;
+          if (all && !visitTotal) { visitAll = all; showVisits(); }
+        }, function () {});
+      }
       return total;
     });
   }
