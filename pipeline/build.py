@@ -237,7 +237,8 @@ def extend_schedule(path, eligible, seed, today_idx, first=()):
     if not pool:
         return sched, swapped
     for d in range(max(0, today_idx), lock):
-        if sched[d] not in eligible:
+        # today only if its target was dropped; tomorrow (not yet seen) also if it is not well known
+        if sched[d] not in eligible or (d > today_idx and first and sched[d] not in first):
             rng = random.Random("%s|swap|%d" % (seed, d))
             taken = set(sched)
             choices = [i for i in pool if i in first and i not in taken] or [i for i in pool if i not in taken] or pool
@@ -420,6 +421,9 @@ def main():
                 if r:
                     f.write("%s\t%d\t%s\t%d\t%d\n" % ((epoch + dt.timedelta(days=d)).isoformat(), r["id"],
                                                      r["name"], r["pop"], pnote[index_of[r["id"]]]))
+            f.write("\n# All %d targets, least known first: id, name, population, notability\n" % len(eligible[mode]))
+            for t in sorted(eligible[mode], key=lambda t: (pnote[index_of[t]], by_id[t]["name"])):
+                f.write("%d\t%s\t%d\t%d\n" % (t, by_id[t]["name"], by_id[t]["pop"], pnote[index_of[t]]))
             f.write("\n# Left out as targets (suburb or district -> the better-known place it belongs to)\n")
             for line in report[mode]:
                 f.write(line + "\n")

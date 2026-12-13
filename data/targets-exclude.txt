@@ -1,3 +1,5 @@
 # Places that must never be a target, one GeoNames id per line.
 # Use this for duplicates, suburbs GeoNames lists as cities, or anything that
 # makes a poor puzzle. Anything after '#' is a comment.
+1262111   # Najafgarh: a part of Delhi
+1271458   # Gauriganj: a small town with a wrong population figure
