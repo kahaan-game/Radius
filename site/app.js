@@ -212,27 +212,20 @@
   function fmtKm(d) { return d < 10 ? (Math.round(d * 10) / 10).toFixed(1) : String(Math.round(d)); }
   function fmtPop(n) { return lang === 'hi' ? (n >= 100000 ? num(n / 100000) + ' लाख' : num(n)) : n.toLocaleString('en-US'); }
   function hopsText(n) { return n === 1 ? t('hop1') : t('hopsN', { n: num(n) }); }
-  function band(pct) {
-    if (pct == null) return null;
-    for (var i = 0; i < TX.bands.length; i++) if (pct >= TX.bands[i].min) return TX.bands[i];
+  /* Bands come from the score alone: the share of the most you could score. */
+  function band(score, max) {
+    if (score == null || !max) return null;
+    var share = score * 100 / max;
+    for (var i = 0; i < TX.bands.length; i++) if (share >= TX.bands[i].min) return TX.bands[i];
     return TX.bands[TX.bands.length - 1];
+  }
+  function bandRange(b, max) {
+    var i = TX.bands.indexOf(b), lo = Math.ceil(b.min * max / 100);
+    var hi = i === 0 ? max : Math.ceil(TX.bands[i - 1].min * max / 100) - 1;
+    return num(lo) + '\u2013' + num(hi);
   }
   function squares(list) { return list.map(function (pts) { return pts == null ? '\u2B1C' : TIER_EMOJI[tier(pts)]; }).join(''); }
   function sq(pts) { return '<i class="sq" style="background:' + TIER_COLOR[tier(pts)] + '" aria-hidden="true"></i>'; }
-
-  /* ------------------------------------------------------------ score server */
-  function api(path, body) {
-    if (!C.apiBase) return Promise.reject(new Error('no api'));
-    return fetch(C.apiBase + path, body ? {
-      method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body)
-    } : undefined).then(function (r) { if (!r.ok) throw new Error(r.status); return r.json(); });
-  }
-  function submitScore(mode, iso, score) {
-    return api('/api/submit', { mode: mode, day: iso, score: score, device: store.device });
-  }
-  function rankScore(mode, iso, score) {
-    return api('/api/rank?mode=' + mode + '&day=' + iso + '&score=' + score);
-  }
 
   /* ------------------------------------------------------------ streaks */
   function playKey(mode, iso) { return mode + ':' + iso; }
@@ -612,7 +605,32 @@
     var b = document.getElementById('lang');
     if (b) b.onclick = function () { lang = lang === 'hi' ? 'en' : 'hi'; store.lang = lang; save(); applyTheme(); route(); };
   }
-  function foot() { return '<p class="foot">' + esc(t('attribution')) + ' <a href="https://www.geonames.org/" rel="noopener">geonames.org</a></p>'; }
+  function foot() {
+    return '<p class="foot">' + esc(t('attribution')) + ' <a href="https://www.geonames.org/" rel="noopener">geonames.org</a></p>' +
+      '<p class="foot">' + esc(t('privacy')) + ' <a href="https://www.goatcounter.com" rel="noopener">GoatCounter</a>' +
+      '<span id="visits"></span></p>';
+  }
+
+  /* ------------------------------------------------------------ visit counter
+     GoatCounter counts each game as its own page (/radius, /relay, and the home
+     page), with no cookies. The footer shows that page's public visit count. */
+  var counted = {};
+  function statPath(game) { return location.pathname.replace(/\/?$/, '/') + (game || ''); }
+  function countVisit(game) {
+    if (!C.counter || C.demo) return;
+    var path = statPath(game);
+    if (!counted[path]) {
+      counted[path] = 1;
+      (function send(tries) {
+        if (window.goatcounter && window.goatcounter.count) window.goatcounter.count({ path: path, title: document.title + (game ? ' \u00b7 ' + game : '') });
+        else if (tries < 20) setTimeout(function () { send(tries + 1); }, 500);
+      })(0);
+    }
+    fetch(C.counter + '/counter/' + encodeURIComponent(path) + '.json').then(function (r) { return r.ok ? r.json() : null; }).then(function (d) {
+      var el = document.getElementById('visits');
+      if (el && d && d.count) el.textContent = ' \u00b7 ' + t('visits', { n: String(d.count) });
+    }, function () {});
+  }
   function emblem(kind) {
     if (kind === 'relay') return '<svg class="emblem" viewBox="0 0 64 64" aria-hidden="true"><circle cx="32" cy="32" r="29" fill="none" stroke="currentColor" stroke-width="1.4"/><path d="M14 42L25 30L36 36L50 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-dasharray="2 3"/><circle cx="14" cy="42" r="3.4" fill="var(--paper)" stroke="currentColor" stroke-width="1.4"/><circle cx="25" cy="30" r="3.4" fill="var(--brick)"/><circle cx="36" cy="36" r="3.4" fill="var(--brick)"/><circle cx="50" cy="20" r="3.4" fill="var(--brick)"/></svg>';
     if (kind === 'kahaan') return '<svg class="emblem" viewBox="0 0 64 64" aria-hidden="true"><circle cx="32" cy="32" r="29" fill="none" stroke="currentColor" stroke-width="1.4"/><rect x="18" y="17" width="28" height="30" fill="none" stroke="currentColor" stroke-width="1.4"/><path d="M22 24H42M22 29H42M22 34H36" stroke="currentColor" stroke-width="1"/><path d="M38 38a5 5 0 1 1 10 0c0 4-5 9-5 9s-5-5-5-9z" fill="var(--brick)"/></svg>';
@@ -637,7 +655,6 @@
       }).join('') + '</nav><div class="homefoot"><p class="note">' + esc(t('nextSheet')) + '</p>' + foot() + '</div>';
     render(html);
     bindLang();
-    retryPending();
   }
 
   function viewGame(game) {
@@ -659,7 +676,6 @@
       '<div class="homefoot"><p class="note">' + esc(t('nextSheet')) + '</p>' + foot() + '</div>';
     render(html);
     bindLang();
-    retryPending();
   }
 
   function viewPractice(mode) {
@@ -799,7 +815,6 @@
     var s = scorePicks(c.pack, rec.picks);
     rec.score = s.total; rec.done = true; rec.practice = c.practice;
     rec.at = Date.now();
-    if (!c.practice) rec.pending = true;
     save();
     viewResults(true);
   }
@@ -846,7 +861,6 @@
     rec.end = how;
     rec.score = relayScore(rec).total; rec.done = true; rec.practice = c.practice;
     rec.at = Date.now();
-    if (!c.practice) rec.pending = true;
     save();
     viewResults(true);
   }
@@ -856,10 +870,8 @@
     var c = current, p = c.pack, rec = c.rec, relay = c.game === 'relay';
     var s = relay ? null : scorePicks(p, rec.picks);
     var total = relay ? relayScore(rec).total : s.total, max = relay ? MAX_HOPS * 100 : 500;
-    var b = band(rec.pct);
-    var standing;
-    if (rec.pct != null) standing = t(c.practice ? 'betterPast' : 'better', { p: num(Math.round(rec.pct)) });
-    else standing = c.practice ? t('practiceRun') : (C.apiBase ? t('pending') : '');
+    var b = band(total, max);
+    var standing = c.practice ? t('practiceRun') : '';
     var key = '<div class="key"><span><svg aria-hidden="true" width="12" height="12"><path d="M6 1L11 10H1Z" fill="none" stroke="var(--ink)" stroke-width="1.4"/></svg>' + esc(t(relay ? 'keyStart' : 'keyTarget')) + '</span>' +
       '<span><svg aria-hidden="true" width="10" height="10"><circle cx="5" cy="5" r="4" fill="var(--brick)"/></svg>' + esc(t('keyPick')) + '</span>' +
       (relay ? (rec.broke ? '<span><svg aria-hidden="true" width="10" height="10"><path d="M1 1L9 9M9 1L1 9" stroke="var(--brick)" stroke-width="1.6"/></svg>' + esc(t('keyBreak')) + '</span>' : '')
@@ -897,7 +909,7 @@
       '<div class="band" id="band">' + bandHtml(b, standing) + '</div>' + body +
       '<section class="section"><span class="eyebrow">' + esc(t('share')) + '</span><img class="card" id="card" alt=""><div class="btnrow">' +
       '<button class="btn primary" id="share">' + esc(t('share')) + '</button><button class="btn" id="copy">' + esc(t('copy')) + '</button><a class="btn" id="save" download="' + c.game + '.png">' + esc(t('saveImg')) + '</a></div></section>' +
-      '<section class="section"><span class="eyebrow">' + esc(t('bands')) + '</span><div class="bandkey" id="bandkey">' + bandKey(b) + '</div></section>' +
+      '<section class="section"><span class="eyebrow">' + esc(t('bands')) + '</span><div class="bandkey" id="bandkey">' + bandKey(b, max) + '</div></section>' +
       '<div class="btnrow">' + (c.practice ? '' : '<a class="btn" href="#practice-' + c.mode + '">' + esc(t('practiceAgain')) + '</a>') +
       '<a class="btn" href="#' + c.game + '">' + esc(t(c.game)) + '</a><a class="btn" href="#">' + esc(t('allGames')) + '</a></div>' +
       (c.practice ? '' : '<p class="note">' + esc(t('nextSheet')) + '</p>') + foot();
@@ -913,7 +925,6 @@
     drawCard(info);
     document.getElementById('share').onclick = function () { doShare(); };
     document.getElementById('copy').onclick = function () { copyText(shareText(shareInfo()), this); };
-    fetchStanding(total);
   }
   function bandHtml(b, standing) {
     if (!b) return standing ? '<span></span><p>' + esc(standing) + '</p>' : '';
@@ -921,46 +932,17 @@
       '<span class="bn" style="color:' + b.color + '">' + esc(lang === 'hi' ? b.hi : b.en) + ' <span class="hi" lang="' + (lang === 'hi' ? 'en' : 'hi') + '">' + esc(lang === 'hi' ? b.en : b.hi) + '</span></span>' +
       '<p>' + esc(standing) + '</p>';
   }
-  function bandKey(mine) {
+  function bandKey(mine, max) {
     return TX.bands.slice().reverse().map(function (b) {
-      var me = mine && mine.min === b.min;
-      return '<span class="sw" style="background:' + b.color + '" aria-hidden="true"></span><span' + (me ? ' class="me"' : '') + '>' + esc(lang === 'hi' ? b.hi : b.en) + '</span><span class="r">' + esc(b.range) + '%</span>';
+      var me = mine === b;
+      return '<span class="sw" style="background:' + b.color + '" aria-hidden="true"></span><span' + (me ? ' class="me"' : '') + '>' + esc(lang === 'hi' ? b.hi : b.en) + '</span><span class="r">' + esc(bandRange(b, max)) + '</span>';
     }).join('');
-  }
-
-  function fetchStanding(total) {
-    var c = current, rec = c.rec;
-    if (!C.apiBase) return;
-    var ti = todayIndex(), live = !c.practice && c.idx >= ti - 1;
-    var req = live ? submitScore(c.mode, c.iso, rec.score) : rankScore(c.mode, c.iso, total);
-    req.then(function (r) {
-      if (current !== c || typeof r.percentile !== 'number') return;
-      rec.pct = r.percentile; rec.pending = false; save();
-      var b = band(rec.pct);
-      document.getElementById('band').innerHTML = bandHtml(b, t(c.practice ? 'betterPast' : 'better', { p: num(Math.round(rec.pct)) }));
-      document.getElementById('bandkey').innerHTML = bandKey(b);
-      drawCard(shareInfo());
-    }, function () {
-      if (current !== c || rec.pct != null || c.practice) return;
-      document.getElementById('band').innerHTML = '<span></span><p>' + esc(t('offline')) + '</p>';
-    });
-  }
-  function retryPending() {
-    if (!C.apiBase) return;
-    var ti = todayIndex();
-    GAMES.radius.concat(GAMES.relay).forEach(function (mode) {
-      [ti, ti - 1].forEach(function (i) {
-        if (i < 0) return;
-        var iso = dateOf(i), r = store.plays[playKey(mode, iso)];
-        if (r && r.done && r.pending && !r.practice) submitScore(mode, iso, r.score).then(function (x) { r.pct = x.percentile; r.pending = false; save(); }, function () {});
-      });
-    });
   }
 
   function shareInfo() {
     var c = current, rec = c.rec, relay = c.game === 'relay';
     var info = {
-      game: c.game, gameName: t(c.game), area: area(c.mode), modeName: t(area(c.mode)), date: fmtDate(c.iso), band: band(rec.pct), practice: c.practice,
+      game: c.game, gameName: t(c.game), area: area(c.mode), modeName: t(area(c.mode)), date: fmtDate(c.iso), band: null, practice: c.practice,
       url: C.shareUrl || (location.origin + location.pathname)
     };
     if (relay) {
@@ -974,6 +956,7 @@
       info.score = s.total; info.max = 500;
       info.pts = [0, 1, 2, 3, 4].map(function (i) { return s.rows[i] ? s.rows[i].pts : null; });
     }
+    info.band = band(info.score, info.max);
     return info;
   }
   // e.g.  📡 Radius 🇮🇳 India · 13 Dec 2026
@@ -1033,6 +1016,7 @@
     } else {
       viewHub();
     }
+    countVisit(m ? (m[2].indexOf('relay-') === 0 ? 'relay' : 'radius') : (h === 'radius' || h === 'relay') ? h : '');
   }
 
   render('<p class="loading">' + esc(t('loading')) + '</p>');

@@ -63,16 +63,15 @@ share picture uses the same colours.
 
 ## Both games
 
-- Your total goes, anonymously, to the score counter, which returns your
-  percentile for the day. The percentile sets your band:
+- Your total sets your band, by its share of the most you could score:
 
-  | Percentile | Band | Hindi | Colour |
-  |---|---|---|---|
-  | 95–100 | Polestar | ध्रुवतारा | gold |
-  | 80–95 | Cartographer | मानचित्रकार | ink blue |
-  | 50–80 | Surveyor | सर्वेक्षक | green |
-  | 20–50 | Wayfarer | यात्री | brick |
-  | 0–20 | Rambler | घुमक्कड़ | grey |
+  | Share of the maximum | Radius (of 500) | Relay (of 1,000) | Band | Hindi | Colour |
+  |---|---|---|---|---|---|
+  | 90% or more | 450–500 | 900–1,000 | Polestar | ध्रुवतारा | gold |
+  | 75–89% | 375–449 | 750–899 | Cartographer | मानचित्रकार | ink blue |
+  | 55–74% | 275–374 | 550–749 | Surveyor | सर्वेक्षक | green |
+  | 30–54% | 150–274 | 300–549 | Wayfarer | यात्री | brick |
+  | under 30% | 0–149 | 0–299 | Rambler | घुमक्कड़ | grey |
 
 - The Radius share card shows the date, mode, band, score and a sonar disc with
   five pings coloured like the share squares, a better pick sitting nearer the
@@ -87,7 +86,7 @@ share picture uses the same colours.
 | Path | What it is |
 |---|---|
 | `site/` | The game: plain HTML, CSS and JavaScript, no build step |
-| `site/config.js` | Score counter address, theme, share address |
+| `site/config.js` | Theme, share address, visit counter |
 | `pipeline/fetch.sh` | Downloads GeoNames into `.cache/` |
 | `pipeline/build.py` | Builds everything in `site/data/` from those files |
 | `pipeline/geo.py` | Projection, distances and scoring (matches `site/geo.js`) |
@@ -95,57 +94,36 @@ share picture uses the same colours.
 | `data/targets-include.txt` | Extra targets, by GeoNames id |
 | `data/targets-exclude.txt` | Places that must never be targets |
 | `data/schedule-*.json` | Which target falls on which day (written by the build) |
-| `worker/` | The score counter: a Cloudflare Worker with a D1 database |
-| `.github/workflows/deploy.yml` | Builds the data and deploys both parts |
+| `.github/workflows/deploy.yml` | Builds the data and publishes the site on GitHub Pages |
 
 `site/data/` is not committed; the workflow builds it on every deploy.
 
 ## Deploying
 
-Everything runs on Cloudflare's free tier, deployed by GitHub Actions. You
-need to do these steps once; the workflow does the rest.
+The site is plain static files on GitHub Pages; there is no server. Once, in
+this repository, open *Settings → Pages* and set *Source* to **GitHub Actions**.
+After that every push to `main` runs *Build and deploy*, which:
 
-1. **Cloudflare account.** Sign up at cloudflare.com (free). Open
-   *Workers & Pages* once so Cloudflare gives your account a `workers.dev`
-   subdomain.
-2. **API token.** In Cloudflare, *My Profile → API Tokens → Create Token*.
-   Start from the *Edit Cloudflare Workers* template, then add two account
-   permissions: **D1: Edit** and **Cloudflare Pages: Edit**. Limit it to your
-   account. Copy the token once; Cloudflare does not show it again.
-3. **Account id.** On the Cloudflare dashboard home, *Account ID* is shown on
-   the right (or under *Workers & Pages*).
-4. **GitHub secrets.** In this repository: *Settings → Secrets and variables →
-   Actions → New repository secret*:
-   - `CLOUDFLARE_API_TOKEN`: the token from step 2
-   - `CLOUDFLARE_ACCOUNT_ID`: the id from step 3
-   - `RADIUS_SALT` (optional): any long random string; it salts the stored
-     device hashes
-5. **Run it.** *Actions → Build and deploy → Run workflow*. The run:
-   - creates the D1 database `radius` (first time only) and its tables,
-   - deploys the Worker `radius-api` and reads its address,
-   - downloads GeoNames and builds the game data,
-   - commits any new days added to `data/schedule-*.json`,
-   - writes the Worker's address into `site/config.js`,
-   - deploys `site/` to the Cloudflare Pages project `radius`.
-
-   The site is then at `https://radius.pages.dev` (or a similar name Cloudflare
-   picks if that one is taken; the run's log shows it).
-6. **Lock it to your site (recommended).** Under *Settings → Secrets and
-   variables → Actions → Variables*, add `RADIUS_SITE_URL` with the site's
-   address, for example `https://radius.pages.dev`. The Worker then only
-   answers that site, and the share card shows that address. Run the workflow
-   again.
-
-Optional variable: `RADIUS_API_BASE`, to point the site at a Worker address of
-your own (a custom domain, say) instead of the `workers.dev` one.
+- downloads GeoNames and builds the game data,
+- commits any new days added to `data/schedule-*.json`,
+- publishes `site/` on GitHub Pages, at `https://kahaan-game.github.io/Radius/`.
 
 The workflow also runs every Monday, which refreshes GeoNames and keeps two
-years of days scheduled ahead. Without the Cloudflare secrets it still builds
-everything and attaches the finished site to the run as `radius-site`, which
-you can download and host anywhere.
+years of days scheduled ahead. *Actions → Build and deploy → Run workflow* runs
+it by hand.
 
 If the schedule commit fails with a permissions error, set *Settings → Actions
 → General → Workflow permissions* to *Read and write*.
+
+### Visit counter
+
+Page views go to the same GoatCounter site as Kahaan (`kahaan.goatcounter.com`),
+with no cookies. Radius, Relay and the home page each count as their own page
+(`/Radius/radius`, `/Radius/relay`, `/Radius/`), and the footer shows that
+page's visit count. For the footer count to show, turn on *Settings → Allow
+adding visitor counts on your website* in GoatCounter. To change or turn off
+counting, edit `counter` in `site/config.js` and the GoatCounter script tag in
+`site/index.html`.
 
 ### Running it on your own computer
 
@@ -156,11 +134,7 @@ python3 pipeline/build.py --geonames .cache/geonames
 python3 -m http.server -d site 8000        # then open http://localhost:8000
 ```
 
-The game works without the score counter: scores, streaks and practice all
-save on the device, and only the percentile and band are missing. To run the
-Worker locally, `cd worker && npx wrangler dev` (after filling in
-`database_id`, or with `--local`), and set `apiBase` in `site/config.js` to its
-address.
+Scores, streaks and practice all save on the device.
 
 ## Adding or removing targets
 
@@ -220,15 +194,9 @@ Hindi.
 
 ## Privacy
 
-No accounts, no cookies, no personal data. The browser makes a random device
-id and keeps it in local storage with the player's history and streaks. The
-Worker stores one row per device, mode and day (device id hashed with a salt)
-only to stop double counting, and deletes those rows after three days. What it
-keeps is the day's histogram: how many players scored each total.
-
-Scores are worked out in the browser, so the counter cannot check them; a
-determined player could send a false total. For a game of this size the
-histogram is still a fair guide.
+No accounts, no cookies, no personal data. Scores, history and streaks stay in
+the browser's local storage. The only thing sent anywhere is a page view to
+GoatCounter, which does not identify visitors.
 
 ## Data and credits
 

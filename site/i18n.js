@@ -38,11 +38,9 @@ window.RadiusText = {
     rankNote: 'Each pick scores by how many cities of {pop}+ people are closer to {place} than it is. None closer: 100. Eight closer: 50. A hundred or more: 0.',
     ringsNote: 'Rings mark 75, 50, 25 and 10 points, at {km} km.',
     closer: 'Cities closer', closerN: '{n} closer',
-    better: 'Better than {p}% of today’s players',
-    betterPast: 'Better than {p}% of that day’s players',
-    pending: 'Your standing appears once scores are counted.',
-    offline: 'Could not reach the score counter. Your score is saved here.',
     practiceRun: 'Practice: not counted',
+    privacy: 'No accounts and no cookies. Your scores and streak stay in this browser. Page views are counted by',
+    visits: '{n} visits',
     place: 'Place', distance: 'Distance', pts: 'Points',
     missed: 'Closest cities you missed',
     share: 'Share', copy: 'Copy text', copied: 'Copied', saveImg: 'Save image',
@@ -107,11 +105,9 @@ window.RadiusText = {
     rankNote: 'हर जगह के अंक इस पर निर्भर हैं कि {pop}+ आबादी वाले कितने शहर {place} के उससे ज़्यादा पास हैं। कोई नहीं: 100। आठ: 50। सौ या अधिक: 0।',
     ringsNote: 'घेरे 75, 50, 25 और 10 अंकों की सीमा हैं: {km} किमी।',
     closer: 'ज़्यादा पास शहर', closerN: '{n} ज़्यादा पास',
-    better: 'आज के {p}% खिलाड़ियों से बेहतर',
-    betterPast: 'उस दिन के {p}% खिलाड़ियों से बेहतर',
-    pending: 'अंक गिने जाने पर आपका स्थान दिखेगा।',
-    offline: 'अंक गिनती सर्वर तक नहीं पहुँच सके। आपके अंक यहाँ सहेजे गए हैं।',
     practiceRun: 'अभ्यास: गिना नहीं गया',
+    privacy: 'न खाता, न कुकीज़। आपके अंक और सिलसिला इसी ब्राउज़र में रहते हैं। पेज विज़िट की गिनती के लिए:',
+    visits: '{n} विज़िट',
     place: 'जगह', distance: 'दूरी', pts: 'अंक',
     missed: 'सबसे पास के छूटे शहर',
     share: 'साझा करें', copy: 'पाठ कॉपी करें', copied: 'कॉपी हुआ', saveImg: 'चित्र सहेजें',
@@ -138,12 +134,13 @@ window.RadiusText = {
     start: 'शुरुआत',
     relayPath: 'आपकी रिले'
   },
-  /* Percentile bands. Names are neutral so they suit both modes. */
+  /* Bands by score, as a share of the most you could score (min is a
+     percentage). Names are neutral so they suit both games. */
   bands: [
-    { min: 95, en: 'Polestar', hi: 'ध्रुवतारा', color: '#b0832a', range: '95–100' },
-    { min: 80, en: 'Cartographer', hi: 'मानचित्रकार', color: '#1f3a5f', range: '80–95' },
-    { min: 50, en: 'Surveyor', hi: 'सर्वेक्षक', color: '#3f6b5c', range: '50–80' },
-    { min: 20, en: 'Wayfarer', hi: 'यात्री', color: '#a8432f', range: '20–50' },
-    { min: 0, en: 'Rambler', hi: 'घुमक्कड़', color: '#8a7f6e', range: '0–20' }
+    { min: 90, en: 'Polestar', hi: 'ध्रुवतारा', color: '#b0832a' },
+    { min: 75, en: 'Cartographer', hi: 'मानचित्रकार', color: '#1f3a5f' },
+    { min: 55, en: 'Surveyor', hi: 'सर्वेक्षक', color: '#3f6b5c' },
+    { min: 30, en: 'Wayfarer', hi: 'यात्री', color: '#a8432f' },
+    { min: 0, en: 'Rambler', hi: 'घुमक्कड़', color: '#8a7f6e' }
   ]
 };
