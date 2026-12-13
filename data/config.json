@@ -12,7 +12,9 @@
     "world": {
       "minPopulation": 500000,
       "capitals": true,
-      "rankPopulation": 100000
+      "rankPopulation": 100000,
+      "topPerCountry": 10,
+      "capitalCountryPopulation": 1000000
     },
     "relay-india": {
       "game": "relay",
@@ -25,7 +27,9 @@
       "game": "relay",
       "minPopulation": 500000,
       "capitals": true,
-      "rankPopulation": 500000
+      "rankPopulation": 500000,
+      "topPerCountry": 10,
+      "capitalCountryPopulation": 1000000
     }
   }
 }

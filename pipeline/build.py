@@ -144,7 +144,8 @@ def read_countries(gdir):
                 continue
             c = line.rstrip("\n").split("\t")
             if len(c) >= 17:
-                out[c[0]] = {"name": c[4], "gid": int(c[16]) if c[16].isdigit() else None}
+                out[c[0]] = {"name": c[4], "gid": int(c[16]) if c[16].isdigit() else None,
+                             "pop": int(c[7]) if c[7].isdigit() else 0}
     return out
 
 
@@ -359,6 +360,26 @@ def main():
             elif pnote[index_of[tid]] < MIN_NOTE:
                 ids.discard(tid)
                 dropped.append("%s (little known: few names, no Wikipedia article)" % r["name"])
+        cap_min = m.get("capitalCountryPopulation", 0)
+        if cap_min:
+            # capitals of small countries and territories (Mata-Utu, Tarawa) are too obscure
+            for tid in sorted(ids):
+                r = by_id[tid]
+                if r["code"] == "PPLC" and countries.get(r["cc"], {}).get("pop", 0) < cap_min:
+                    ids.discard(tid)
+                    dropped.append("%s (capital of a country under %d people)" % (r["name"], cap_min))
+        if m.get("topPerCountry"):
+            # only each country's best-known cities: a third of its big cities, 3 to 10 of them
+            by_cc = {}
+            for tid in ids:
+                if by_id[tid]["code"] != "PPLC":
+                    by_cc.setdefault(by_id[tid]["cc"], []).append(tid)
+            for cc, lst in by_cc.items():
+                lst.sort(key=lambda t: (-pnote[index_of[t]], -by_id[t]["pop"]))
+                k = min(m["topPerCountry"], max(3, -(-len(lst) // 3)))
+                for tid in lst[k:]:
+                    ids.discard(tid)
+                    dropped.append("%s (not among %s's best-known cities)" % (by_id[tid]["name"], cc))
         for i in include:
             r = by_id.get(i)
             if r and (not m.get("country") or r["cc"] == m["country"]):
