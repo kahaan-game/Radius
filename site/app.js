@@ -102,8 +102,15 @@
     return cache[path];
   }
   function boot() { return Promise.all([getJSON('meta.json'), getJSON('regions.json')]).then(function (a) { meta = a[0]; return a; }); }
-  function targetFor(mode, idx) {
-    return getJSON('schedule-' + mode + '.json').then(function (s) { return getJSON('t/' + s[idx % s.length] + '.json'); });
+  function targetFor(mode, idx, rec) {
+    // A sheet someone already started keeps its place, even if the day's target was
+    // later swapped for a better-known one (replaced.json lists the old ids).
+    return Promise.all([getJSON('schedule-' + mode + '.json'), getJSON('replaced.json').catch(function () { return {}; })]).then(function (a) {
+      var s = a[0], was = (a[1][mode] || {})[dateOf(idx)];
+      var started = rec && ((rec.picks && rec.picks.length) || (rec.hops && rec.hops.length) || rec.done);
+      var id = rec && rec.tid ? rec.tid : (started && was ? was : s[idx % s.length]);
+      return getJSON('t/' + id + '.json');
+    });
   }
 
   function regionName(a1, cc, mode) {
@@ -623,23 +630,42 @@
 
   /* ------------------------------------------------------------ visit counter
      GoatCounter counts each game as its own page (/radius, /relay, and the home
-     page), with no cookies. The footer shows that page's public visit count. */
-  var counted = {};
-  function statPath(game) { return location.pathname.replace(/\/?$/, '/') + (game || ''); }
+     page), with no cookies. The footer shows the visits to all three added up.
+     A page that has had no visit yet answers 404 (counted as 0), and a new visit
+     takes a few seconds to reach the count, so the footer asks again later. */
+  var counted = {}, visitTotal = 0;
+  function basePath() { return location.pathname.replace(/index\.html$/, '').replace(/\/?$/, '/'); }
+  function statPath(game) { return basePath() + (game || ''); }
+  function showVisits() {
+    var el = document.getElementById('visits');
+    if (el && visitTotal > 0) el.textContent = ' \u00b7 ' + t('visits', { n: num(visitTotal) });
+  }
+  function fetchVisits() {
+    var paths = [statPath(''), statPath('radius'), statPath('relay')];
+    return Promise.all(paths.map(function (p) {
+      return fetch(C.counter + '/counter/' + encodeURIComponent(p) + '.json').then(function (r) { return r.ok ? r.json() : null; })
+        .then(function (d) { return d && d.count ? parseInt(String(d.count).replace(/[^0-9]/g, ''), 10) || 0 : 0; }, function () { return 0; });
+    })).then(function (n) {
+      var total = n[0] + n[1] + n[2];
+      if (total > visitTotal) visitTotal = total;
+      showVisits();
+      return total;
+    });
+  }
   function countVisit(game) {
     if (!C.counter || C.demo) return;
     var path = statPath(game);
     if (!counted[path]) {
       counted[path] = 1;
       (function send(tries) {
-        if (window.goatcounter && window.goatcounter.count) window.goatcounter.count({ path: path, title: document.title + (game ? ' \u00b7 ' + game : '') });
-        else if (tries < 20) setTimeout(function () { send(tries + 1); }, 500);
+        if (window.goatcounter && window.goatcounter.count) {
+          window.goatcounter.count({ path: path, title: document.title + (game ? ' \u00b7 ' + game : '') });
+          setTimeout(fetchVisits, 12000);  // let this visit reach the count
+        } else if (tries < 20) setTimeout(function () { send(tries + 1); }, 500);
       })(0);
     }
-    fetch(C.counter + '/counter/' + encodeURIComponent(path) + '.json').then(function (r) { return r.ok ? r.json() : null; }).then(function (d) {
-      var el = document.getElementById('visits');
-      if (el && d && d.count) el.textContent = ' \u00b7 ' + t('visits', { n: String(d.count) });
-    }, function () {});
+    showVisits();
+    if (!counted.__fetched) { counted.__fetched = 1; fetchVisits(); }
   }
   function emblem(kind) {
     if (kind === 'relay') return '<svg class="emblem" viewBox="0 0 64 64" aria-hidden="true"><circle cx="32" cy="32" r="29" fill="none" stroke="currentColor" stroke-width="1.4"/><path d="M14 42L25 30L36 36L50 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-dasharray="2 3"/><circle cx="14" cy="42" r="3.4" fill="var(--paper)" stroke="currentColor" stroke-width="1.4"/><circle cx="25" cy="30" r="3.4" fill="var(--brick)"/><circle cx="36" cy="36" r="3.4" fill="var(--brick)"/><circle cx="50" cy="20" r="3.4" fill="var(--brick)"/></svg>';
@@ -712,12 +738,14 @@
   function viewPlay(mode, iso, practice) {
     var idx = indexOf(iso), game = gameOf(mode);
     render('<p class="loading">' + esc(t('loading')) + '</p>');
-    Promise.all([targetFor(mode, idx), game === 'relay' ? refsFor(mode) : null]).then(function (a) {
+    var key0 = playKey(mode, iso);
+    Promise.all([targetFor(mode, idx, store.plays[key0]), game === 'relay' ? refsFor(mode) : null]).then(function (a) {
       var pack = a[0];
       // India mode ranks against cities in or near India only (the pack's nearIN list)
       if (inIndia(mode) && pack.nearIN) pack = Object.assign({}, pack, { near: pack.nearIN });
       var key = playKey(mode, iso);
       var rec = store.plays[key] || (store.plays[key] = game === 'relay' ? { hops: [], done: false, practice: practice } : { picks: [], done: false, practice: practice });
+      if (!rec.tid) { rec.tid = pack.id; save(); }
       current = { mode: mode, game: game, iso: iso, idx: idx, pack: pack, refs: a[1], rec: rec, key: key, practice: practice };
       if (rec.done) viewResults(false);
       else if (game === 'relay') drawRelay(); else drawPlay();

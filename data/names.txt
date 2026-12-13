@@ -1,0 +1,4 @@
+# The name players know a place by, where GeoNames uses another.
+# One line each: <geonameid> <name>. The GeoNames name still finds the place in search.
+1273874 Kochi   # GeoNames has used "Cochin"
+1270670 Guntakal   # GeoNames: "Guntakal Junction"

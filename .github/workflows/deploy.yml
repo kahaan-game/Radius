@@ -47,8 +47,8 @@ jobs:
           if [ -n "$(git status --porcelain data/)" ]; then
             git config user.name "github-actions[bot]"
             git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-            git add data/schedule-*.json
-            git commit -m "Extend the daily schedule"
+            git add data/schedule-*.json data/replaced.json data/upcoming-*.txt
+            git commit -m "Extend the daily schedule" -m "[skip ci]"
             for i in 1 2 3 4; do
               git push && break
               # main moved during the build: replay this commit on top, or keep main's schedule if it already has one

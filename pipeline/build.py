@@ -48,6 +48,9 @@ NEAR_INDIA_KM = 200    # India modes also take foreign places this close to Indi
 NEAREST = 100          # reference cities kept per target; rank 100+ scores nothing
 REF_POP = 100000       # a reference city has at least this many people
 SCHEDULE_DAYS = 730
+CLUSTER_KM = 15        # a target this close to a better-known place is that place's suburb or district
+WELL_KNOWN = 25        # notability at which a target counts as well known (served first)
+MIN_NOTE = 2           # targets below this notability are too obscure to serve
 
 
 # ------------------------------------------------------------ normalising
@@ -145,8 +148,9 @@ def read_countries(gdir):
     return out
 
 
-def read_hindi(gdir, wanted):
-    """Hindi names (isolanguage 'hi') for the given geonameids."""
+def read_hindi(gdir, wanted, wiki=None):
+    """Hindi names (isolanguage 'hi') for the given geonameids. Also fills `wiki`
+    with the ids that have an English Wikipedia link, a sign the place is well known."""
     path = find(gdir, "alternateNamesV2.zip", "alternateNamesV2.txt", "alternateNames.zip")
     best = {}
     if not path:
@@ -156,7 +160,13 @@ def read_hindi(gdir, wanted):
     with open_maybe_zip(path, member) as f:
         for line in f:
             c = line.rstrip("\n").split("\t")
-            if len(c) < 4 or c[2] != "hi":
+            if len(c) < 4:
+                continue
+            if c[2] == "link":
+                if wiki is not None and "en.wikipedia.org" in c[3]:
+                    wiki.add(int(c[1]))
+                continue
+            if c[2] != "hi":
                 continue
             gid = int(c[1])
             if gid not in wanted:
@@ -184,6 +194,26 @@ def read_list(path):
     return ids
 
 
+def read_names(path):
+    """names.txt: '<geonameid> <name>' per line, the name players know a place by."""
+    out = {}
+    if not os.path.exists(path):
+        return out
+    with open(path, encoding="utf-8") as f:
+        for line in f:
+            s = line.split("#", 1)[0].strip()
+            parts = s.split(None, 1)
+            if len(parts) == 2 and parts[0].isdigit():
+                out[int(parts[0])] = parts[1].strip()
+    return out
+
+
+def haversine(lat1, lon1, lat2, lon2):
+    p1, p2 = np.radians(lat1), np.radians(lat2)
+    a = np.sin((p2 - p1) / 2) ** 2 + np.cos(p1) * np.cos(p2) * np.sin(np.radians(lon2 - lon1) / 2) ** 2
+    return 2 * 6371.0 * np.arcsin(np.sqrt(np.minimum(1, a)))
+
+
 # ------------------------------------------------------------ schedule
 
 def ist_today_index(epoch):
@@ -191,16 +221,28 @@ def ist_today_index(epoch):
     return (now.date() - dt.date.fromisoformat(epoch)).days
 
 
-def extend_schedule(path, eligible, seed, today_idx):
+def extend_schedule(path, eligible, seed, today_idx, first=()):
+    """Keep the days already played; today and tomorrow keep their place unless it
+    stopped being a target (then it is swapped and the old id returned, so a sheet
+    someone already finished still opens). Later days are drawn again, with the
+    well-known places (`first`) served before the rest in each round."""
     old = []
     if os.path.exists(path):
         with open(path, encoding="utf-8") as f:
             old = json.load(f)
-    lock = max(0, min(len(old), today_idx + 2))  # today and tomorrow never change
+    lock = max(0, min(len(old), today_idx + 2))
     sched = list(old[:lock])
     pool = sorted(eligible)
+    swapped = {}
     if not pool:
-        return sched
+        return sched, swapped
+    for d in range(max(0, today_idx), lock):
+        if sched[d] not in eligible:
+            rng = random.Random("%s|swap|%d" % (seed, d))
+            taken = set(sched)
+            choices = [i for i in pool if i in first and i not in taken] or [i for i in pool if i not in taken] or pool
+            swapped[d] = sched[d]
+            sched[d] = rng.choice(choices)
     cycle = 0
     recent = set(sched[-(len(pool) - 1):]) if len(pool) > 1 else set()
     while len(sched) < SCHEDULE_DAYS:
@@ -208,11 +250,14 @@ def extend_schedule(path, eligible, seed, today_idx):
         batch = [i for i in pool if i not in recent]
         if not batch:
             batch = list(pool)
-        rng.shuffle(batch)
-        sched.extend(batch)
+        known = [i for i in batch if i in first]
+        rest = [i for i in batch if i not in first]
+        rng.shuffle(known)
+        rng.shuffle(rest)
+        sched.extend(known + rest)
         recent = set()
         cycle += 1
-    return sched[:max(SCHEDULE_DAYS, lock)]
+    return sched[:max(SCHEDULE_DAYS, lock)], swapped
 
 
 # ------------------------------------------------------------ main
@@ -244,12 +289,52 @@ def main():
     admin1 = read_admin1(args.geonames)
     countries = read_countries(args.geonames)
 
+    names = read_names(os.path.join(args.data, "names.txt"))
+    for r in places:
+        if r["id"] in names and names[r["id"]] != r["name"]:
+            r["alts"] = r["name"] + ("," + r["alts"] if r["alts"] else "")  # the old name still finds it
+            r["name"] = r["ascii"] = names[r["id"]]
+
     include = read_list(os.path.join(args.data, "targets-include.txt"))
     exclude = read_list(os.path.join(args.data, "targets-exclude.txt"))
     by_id = {r["id"]: r for r in places}
 
+    wanted = {r["id"] for r in places}
+    wanted |= {v["gid"] for v in admin1.values() if v["gid"]}
+    wanted |= {v["gid"] for v in countries.values() if v["gid"]}
+    print("Reading Hindi names and Wikipedia links ...")
+    wiki = set()
+    hindi = read_hindi(args.geonames, wanted, wiki)
+    print("  %d Hindi names, %d places with an English Wikipedia article" % (len(hindi), len(wiki)))
+
+    def note(r):
+        """How well known a place is: its distinct alternate names, plus 10 for a Wikipedia article."""
+        return len({a for a in r["alts"].split(",") if a}) + (10 if r["id"] in wiki else 0)
+
+    plats = np.array([r["lat"] for r in places])
+    plons = np.array([r["lon"] for r in places])
+    ppop = np.array([r["pop"] for r in places])
+    pnote = np.array([note(r) for r in places])
+    index_of = {r["id"]: i for i, r in enumerate(places)}
+
+    def better_neighbour(tid):
+        """A clearly better-known place within CLUSTER_KM, if there is one: then this
+        place is its suburb, twin or district (Kanayannur and Kochi, Howrah and Kolkata)."""
+        i = index_of[tid]
+        d = haversine(plats[i], plons[i], plats, plons)
+        n, pop = pnote[i], ppop[i]
+        # clearly better known, and either a real share of the people or far better known still
+        cand = np.nonzero((d <= CLUSTER_KM) & (pnote >= n + 3) &
+                          ((ppop >= pop * 0.5) | ((ppop >= pop * 0.25) & (pnote >= 2 * n + 10))))[0]
+        cand = [int(j) for j in cand if j != i]
+        if not cand:
+            return None
+        return max(cand, key=lambda j: (pnote[j], ppop[j]))
+
     modes = cfg["modes"]
     eligible = {}
+    well_known = set()
+    report = {}
     for mode, m in modes.items():
         ids = set()
         for r in places:
@@ -257,20 +342,32 @@ def main():
                 continue
             if r["pop"] >= m["minPopulation"] or (m.get("capitals") and r["code"] == "PPLC"):
                 ids.add(r["id"])
+        dropped = []
+        for tid in sorted(ids):
+            r = by_id[tid]
+            if r["code"] == "PPLC":
+                continue  # capitals always stay
+            j = better_neighbour(tid)
+            if j is not None:
+                q = places[j]
+                ids.discard(tid)
+                dropped.append("%s -> %s" % (r["name"], q["name"]))
+                same = not m.get("country") or q["cc"] == m["country"]
+                if same and q["pop"] >= m["minPopulation"] * 0.5 and better_neighbour(q["id"]) is None:
+                    ids.add(q["id"])  # the well-known place takes its suburb's slot
+            elif pnote[index_of[tid]] < MIN_NOTE:
+                ids.discard(tid)
+                dropped.append("%s (little known: few names, no Wikipedia article)" % r["name"])
         for i in include:
             r = by_id.get(i)
             if r and (not m.get("country") or r["cc"] == m["country"]):
                 ids.add(i)
         ids -= exclude
         eligible[mode] = ids
-        print("  %s: %d targets" % (mode, len(ids)))
-
-    wanted = {r["id"] for r in places}
-    wanted |= {v["gid"] for v in admin1.values() if v["gid"]}
-    wanted |= {v["gid"] for v in countries.values() if v["gid"]}
-    print("Reading Hindi names ...")
-    hindi = read_hindi(args.geonames, wanted)
-    print("  %d Hindi names" % len(hindi))
+        well_known |= {t for t in ids if t in index_of and pnote[index_of[t]] >= WELL_KNOWN}
+        report[mode] = dropped
+        print("  %s: %d targets (%d well known); %d dropped as suburbs, districts or little known"
+              % (mode, len(ids), len([t for t in ids if t in well_known]), len(dropped)))
 
     def hi_of(r):
         h = hindi.get(r["id"])
@@ -296,13 +393,39 @@ def main():
     # ---- schedule
     today_idx = args.today if args.today is not None else ist_today_index(cfg["epoch"])
     schedules = {}
+    rp = os.path.join(args.data, "replaced.json")
+    replaced = {}
+    if os.path.exists(rp):
+        with open(rp, encoding="utf-8") as f:
+            replaced = json.load(f)
     for mode in modes:
         sp = os.path.join(args.data, "schedule-%s.json" % mode)
-        sched = extend_schedule(sp, eligible[mode], cfg.get("seed", "radius") + "|" + mode, today_idx)
+        sched, swapped = extend_schedule(sp, eligible[mode], cfg.get("seed", "radius") + "|" + mode,
+                                         today_idx, well_known)
+        for d, was in swapped.items():
+            iso = (dt.date.fromisoformat(cfg["epoch"]) + dt.timedelta(days=d)).isoformat()
+            replaced.setdefault(mode, {}).setdefault(iso, was)  # keep the first: that is what people played
+            print("  %s day %d: %s replaced by %s" % (mode, d, by_id.get(was, {}).get("name", was),
+                                                     by_id[sched[d]]["name"]))
         with open(sp, "w", encoding="utf-8") as f:
             json.dump(sched, f)
         schedules[mode] = sched
         write_json(os.path.join(args.out, "schedule-%s.json" % mode), sched)
+        # a readable list of the coming sheets and of what was left out, kept in the repo
+        epoch = dt.date.fromisoformat(cfg["epoch"])
+        with open(os.path.join(args.data, "upcoming-%s.txt" % mode), "w", encoding="utf-8") as f:
+            f.write("# Next 60 sheets for %s: date, GeoNames id, name, population, notability\n" % mode)
+            for d in range(max(0, today_idx), min(len(sched), max(0, today_idx) + 60)):
+                r = by_id.get(sched[d])
+                if r:
+                    f.write("%s\t%d\t%s\t%d\t%d\n" % ((epoch + dt.timedelta(days=d)).isoformat(), r["id"],
+                                                     r["name"], r["pop"], pnote[index_of[r["id"]]]))
+            f.write("\n# Left out as targets (suburb or district -> the better-known place it belongs to)\n")
+            for line in report[mode]:
+                f.write(line + "\n")
+    with open(rp, "w", encoding="utf-8") as f:
+        json.dump(replaced, f, indent=1, sort_keys=True)
+    write_json(os.path.join(args.out, "replaced.json"), replaced)
 
     # ---- target packs
     lats = np.array([r["lat"] for r in places])
@@ -312,6 +435,7 @@ def main():
     for mode in modes:
         targets |= eligible[mode]
         targets |= set(schedules[mode])
+        targets |= set(replaced.get(mode, {}).values())
     targets = sorted(t for t in targets if t in by_id)
     if args.limit:
         first = []
