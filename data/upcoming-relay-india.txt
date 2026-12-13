@@ -1,0 +1,151 @@
+# Next 60 sheets for relay-india: date, GeoNames id, name, population, notability
+2026-12-13	1271942	Farrukhābād	241152	13
+2026-12-14	1272543	Dindigul	292512	35
+2026-12-15	1272979	Dhanbad	1196214	30
+2026-12-16	1265859	Krishnanagar	145926	25
+2026-12-17	1259385	Port Blair	112050	50
+2026-12-18	1279228	Ahilyanagar	367140	32
+2026-12-19	1253993	Ooty	233426	29
+2026-12-20	1271476	Guwahati	962334	61
+2026-12-21	1254241	Tonk	165294	43
+2026-12-22	1278685	Anand	209410	48
+2026-12-23	1265014	Latur	382940	27
+2026-12-24	1255616	Srivilliputhur	75396	28
+2026-12-25	1256515	Shivamogga	322650	33
+2026-12-26	1270090	Hindaun	105452	26
+2026-12-27	1261977	Nanded	550564	46
+2026-12-28	1252948	Warangal	704570	45
+2026-12-29	1273865	Coimbatore	2136916	65
+2026-12-30	1256913	Sehore	109118	33
+2026-12-31	1257804	Saharsa	156540	37
+2027-01-01	1255364	Surat	4591246	28
+2027-01-02	1267648	Karur	234191	36
+2027-01-03	1253200	Vidisha	155951	45
+2027-01-04	1267016	Khanna	128137	35
+2027-01-05	1274746	Chandigarh	970602	46
+2027-01-06	1278094	Ayodhya	53293	51
+2027-01-07	1259297	Pudukkottai	117630	29
+2027-01-08	1269834	Ichalkaranji	287353	30
+2027-01-09	1260434	Panvel	195373	30
+2027-01-10	1253084	Vizianagaram	228720	41
+2027-01-11	1279259	Agra	1430055	36
+2027-01-12	1271458	Gauriganj	390395	30
+2027-01-13	1263834	Mandsaur	141667	26
+2027-01-14	1253894	Ulhasnagar	516584	61
+2027-01-15	1263080	Mhow	81702	27
+2027-01-16	1264621	Madanapalle	180180	29
+2027-01-17	1276509	Ballari	410445	38
+2027-01-18	1274693	Chānda	328351	58
+2027-01-19	1275163	Budaun	161555	28
+2027-01-20	1270351	Haridwar	186079	43
+2027-01-21	1278715	Amreli	117967	28
+2027-01-22	1264527	Chennai	4681087	84
+2027-01-23	1279105	Akola	428857	31
+2027-01-24	1254649	Thanjavur	291067	76
+2027-01-25	1270711	Guna	180935	32
+2027-01-26	1270022	Hisar	307024	27
+2027-01-27	1254361	Tirunelveli	1435844	47
+2027-01-28	1259064	Raebareli	186433	53
+2027-01-29	1270239	Hassan	155006	40
+2027-01-30	1277599	Balasore	144373	33
+2027-01-31	1270583	Gwalior	1054420	26
+2027-02-01	1262111	Najafgarh	1365000	26
+2027-02-02	1272051	Eluru	218020	47
+2027-02-03	7279747	Bhiwadi	104921	29
+2027-02-04	1261931	Nandurbar	111037	39
+2027-02-05	1273874	Kochi	633553	35
+2027-02-06	1258044	Roorkee	103894	52
+2027-02-07	1275926	Bhind	197585	30
+2027-02-08	1272013	Erode	521891	37
+2027-02-09	1273491	Darbhanga	296039	53
+2027-02-10	1252942	Wardha	113759	31
+
+# Left out as targets (suburb or district -> the better-known place it belongs to)
+Yelahanka -> Bengaluru
+Vejalpur -> Godhra
+Vasco da Gama -> Panjim
+Uppal Kalan -> Hyderabad
+Titāgarh -> Chandannagar
+Tiruvottiyūr -> Chennai
+Sopāra -> Bhayandar
+Shyamnagar -> Chandannagar
+Shrīrāmpur -> Chandannagar
+Rishra -> Madhyamgram
+Rasapūdipalem -> Visakhapatnam
+Rāmgundam -> Ramagundam
+Rajapalayam -> Srivilliputhur
+Pimpri -> Pune
+Pānihāti -> Kolkata
+Pallāvaram -> Tambaram
+Navadwīp -> Krishnanagar
+Nāngloi Jāt -> Bahadurgarh
+Naihāti -> Chandannagar
+Pandit Deen Dayal Upadhyaya Nagar -> Varanasi
+Medinīpur -> Kharagpur
+Mormugao -> Panjim
+Mangalagiri -> Vijayawada
+Loni -> Delhi
+Kukatpally -> Hyderabad
+Khardah -> Madhyamgram
+Kāmārhāti -> Kolkata
+Kalyān -> Ulhasnagar
+Kānchrāpāra -> Chandannagar
+Jāmuria -> Āsansol
+Jagādhri -> Yamuna Nagar
+Hugli -> Chandannagar
+Howrah -> Kolkata
+Hālīsahar -> Chandannagar
+Hājīpur -> Patna
+Gadag -> Gadag-Betageri
+Fyzābād -> Ayodhya
+Dam Dam -> Kolkata
+Dombivali -> Ulhasnagar
+Delhi Cantonment -> Delhi
+Dinapore -> Patna
+Borivli -> Thāne
+Bhiwandi -> Ulhasnagar
+Bhetia -> Jamshedpur
+Bhātpāra -> Chandannagar
+Bharūch -> Ankleshwar
+Bhadreswar -> Chandannagar
+Bārāsat -> Madhyamgram
+Bārākpur -> Chandannagar
+Bānsbāria -> Chandannagar
+Bāli -> Kolkata
+Baidyabāti -> Chandannagar
+Badlapur -> Ulhasnagar
+Ambattur -> Chennai
+Ambarnath -> Ulhasnagar
+Maheshtala -> Kolkata
+Soyībug -> Srinagar
+Madhavaram -> Chennai
+Panchkula -> Chandigarh
+Mohali -> Chandigarh
+Pithampur -> Mhow
+Airoli -> Mumbai
+Vapi -> Silvassa
+Noida -> Delhi
+Lal Bahadur Nagar -> Hyderabad
+Malkajgiri -> Hyderabad
+Gajuwaka -> Visakhapatnam
+Quthbullapur -> Hyderabad
+Serilingampalle -> Kukatpally
+Pimpri-Chinchwad -> Pune
+Kumarapalayam -> Erode
+Burāri -> Delhi
+Hashtsāl -> Bahadurgarh
+Kirāri Sulemānnagar -> Bahadurgarh
+Bhālswa Jahangirpur -> Delhi
+Deoli -> New Delhi
+Mandoli -> Delhi
+Dalūpura -> Delhi
+Kurichchi -> Coimbatore
+Gundupālaiyam -> Puducherry
+Amaravati -> Vijayawada
+Kanayannur -> Kochi
+Dinapur Nizamat -> Patna
+Sultan Pur Majra -> Bahadurgarh
+Ambala Sadar -> Ambāla
+Raurkela Industrial Township -> Rourkela
+Mango -> Jamshedpur
+Kanpur Cantonment -> Kanpur

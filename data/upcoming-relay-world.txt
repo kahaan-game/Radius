@@ -1,0 +1,179 @@
+# Next 60 sheets for relay-world: date, GeoNames id, name, population, notability
+2026-12-13	12226438	Ciudad de la Paz	2000	34
+2026-12-14	1793424	Tanggu	535298	19
+2026-12-15	1272013	Erode	521891	37
+2026-12-16	1835329	Daegu	2365523	65
+2026-12-17	890299	Harare	1542813	48
+2026-12-18	3988086	Saltillo	709671	44
+2026-12-19	1805179	Jiujiang	1164268	25
+2026-12-20	1633419	Padang	942938	34
+2026-12-21	1808198	Heze	1346717	49
+2026-12-22	3838233	Salta	520683	36
+2026-12-23	162183	Ashgabat	1030063	106
+2026-12-24	3583361	San Salvador	525990	58
+2026-12-25	2110257	Tarawa	40311	30
+2026-12-26	2022890	Khabarovsk	618150	62
+2026-12-27	964137	Pretoria	2112693	88
+2026-12-28	3571824	Nassau	227940	54
+2026-12-29	6075357	Mississauga	717961	42
+2026-12-30	1645524	Depok	2163635	29
+2026-12-31	2761369	Vienna	1691468	82
+2027-01-01	1786760	Yixing	1285785	29
+2027-01-02	2638077	Sheffield	556500	57
+2027-01-03	1794903	Shiyan	3460000	28
+2027-01-04	2911298	Hamburg	1973896	86
+2027-01-05	3698350	Chiclayo	609400	43
+2027-01-06	214481	Kananga	1271704	39
+2027-01-07	53654	Mogadishu	2587183	121
+2027-01-08	1805540	Jingzhou	1052282	46
+2027-01-09	1798449	Putian	1539389	47
+2027-01-10	706483	Kharkiv	1421125	56
+2027-01-11	1788450	Xinzhou	544683	46
+2027-01-12	4013708	Ciudad Juárez	1512450	52
+2027-01-13	1886760	Suzhou	6715559	69
+2027-01-14	2800866	Brussels	1019022	88
+2027-01-15	3081368	Wrocław	672545	85
+2027-01-16	1587923	Biên Hòa	1272235	33
+2027-01-17	1793703	Taicang	831113	30
+2027-01-18	2374775	Bissau	439704	59
+2027-01-19	3598132	Guatemala City	994938	53
+2027-01-20	94824	Karbala	1218732	61
+2027-01-21	3513090	Willemstad	125000	43
+2027-01-22	2825297	Stuttgart	612663	67
+2027-01-23	3860259	Córdoba	2106734	67
+2027-01-24	3464975	Curitiba	1948626	67
+2027-01-25	3911925	La Paz	2004652	64
+2027-01-26	1518980	Shymkent	1200000	74
+2027-01-27	202061	Kigali	1132686	45
+2027-01-28	702550	Lviv	986000	96
+2027-01-29	360761	Al Mansurah	621953	34
+2027-01-30	1166000	Sargodha	975886	28
+2027-01-31	2643743	London	8961989	123
+2027-02-01	1808722	Hefei	9465881	72
+2027-02-02	1856057	Nagoya	2332176	37
+2027-02-03	146268	Nicosia	200452	100
+2027-02-04	2260535	Brazzaville	1982000	40
+2027-02-05	4684888	Dallas	1326087	58
+2027-02-06	1855431	Niigata	797591	27
+2027-02-07	285839	Al Aḩmadī	637411	38
+2027-02-08	4299276	Louisville	624444	56
+2027-02-09	4005539	Guadalajara	1385629	56
+2027-02-10	4671654	Austin	974447	63
+
+# Left out as targets (suburb or district -> the better-known place it belongs to)
+Sulţānah -> Madinah
+Shubrā al Khaymah -> Cairo
+Giza -> Cairo
+Omdurman -> Khartoum
+Khartoum North -> Khartoum
+Üsküdar -> Istanbul
+Ümraniye -> Istanbul
+Küçükçekmece -> Bağcılar
+Esenler -> Istanbul
+Bağcılar -> Istanbul
+Matola -> Maputo
+Rasapūdipalem -> Visakhapatnam
+Pimpri -> Pune
+Loni -> Delhi
+Kalyān -> Ulhasnagar
+Howrah -> Kolkata
+Dombivali -> Ulhasnagar
+Borivli -> Thāne
+Bhiwandi -> Ulhasnagar
+Thủ Đức -> Biên Hòa
+Cimahi -> Bandung
+Banqiao -> Taipei
+Valenzuela -> Manila
+Taguig -> Manila
+Quezon City -> Manila
+Paranaque City -> Manila
+Muntinlupa -> Dasmariñas
+Makati City -> Manila
+Las Piñas -> Dasmariñas
+Caloocan -> Manila
+Antipolo -> Mandaluyong City
+Kampung Larkin Lama -> Johor Bahru
+Pelentong -> Johor Bahru
+Petaling Jaya -> Kuala Lumpur
+Kampung Baru Subang -> Shah Alam
+Yangpu -> Shanghai
+Xuhui -> Shanghai
+Putuo -> Shanghai
+Pudong -> Shanghai
+Minhang -> Shanghai
+Hongkou -> Shanghai
+Changning -> Shanghai
+Tuen Mun -> Tin Shui Wai
+Bucheon-si -> Incheon
+Anyang-si -> Ansan-si
+Sakai -> Osaka
+Kawasaki -> Yokohama
+Kawaguchi -> Tokyo
+Aihara -> Hachiōji
+Victoria -> Hong Kong
+Panshan -> Panjin
+Maianga -> Luanda
+Pikine -> Rufisque
+Abobo -> Abidjan
+Agege -> Ikeja
+Camayenne -> Conakry
+Salé -> Rabat
+Ajegunle -> Lagos
+Golfe -> Luanda
+Camama -> Luanda
+Talatona -> Luanda
+Santo André -> São Bernardo do Campo
+Nova Iguaçu -> Duque de Caxias
+Niterói -> Rio de Janeiro
+Guarulhos -> São Paulo
+Contagem -> Belo Horizonte
+Belford Roxo -> Duque de Caxias
+Gustavo Adolfo Madero -> Mexico City
+Tlalpan -> Iztapalapa
+Tlalnepantla -> Mexico City
+Cuautitlán Izcalli -> Villa Nicolás Romero
+Naucalpan de Juárez -> Mexico City
+Iztapalapa -> Mexico City
+Coyoacán -> Mexico City
+Ciudad Nezahualcoyotl -> Mexico City
+Cuauhtémoc -> Mexico City
+Maipú -> Santiago
+Callao -> Lima
+Zapopan -> Guadalajara
+Tlaquepaque -> Guadalajara
+Guadalupe -> Monterrey
+The Bronx -> Manhattan
+Brooklyn -> New York City
+Manhattan -> New York City
+Queens -> New York City
+El Paso -> Ciudad Juárez
+Carrefour -> Port-au-Prince
+E’zhou -> Huanggang
+Kota Kuala Muda -> Sungai Petani
+Saitama -> Kawaguchi
+Çankaya -> Ankara
+Pasig City -> Manila
+Zhu Cheng City -> Zhucheng
+Pimpri-Chinchwad -> Pune
+Bahçelievler -> Istanbul
+Balbala -> Djibouti
+Kikolo -> Luanda
+Selayang Baru Utara -> Kuala Lumpur
+Sadr City -> Baghdad
+Santo Domingo Oeste -> Santo Domingo
+Mulenvos -> Luanda
+Huangpu -> Shanghai
+Ōta -> Tokyo
+Hlaingthaya -> Yangon
+Nilüfer -> Bursa
+Nansana -> Kampala
+Sagamihara -> Hachiōji
+Wanzhou -> Wanxian
+Thuận An -> Ho Chi Minh City
+El Alto -> La Paz
+Kanayannur -> Kochi
+Kota Damansara -> Kuala Lumpur
+Mukim Pulai -> Johor Bahru
+New Taipei City -> Taipei
+Bukit Rahman Putra -> Petaling Jaya
+Hoji ya Henda -> Luanda
