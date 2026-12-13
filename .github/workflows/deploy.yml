@@ -88,7 +88,7 @@ jobs:
       - name: Download GeoNames and Natural Earth
         run: bash pipeline/fetch.sh .cache
       - name: Build game data
-        run: python3 pipeline/build.py --geonames .cache/geonames --ne .cache/ne
+        run: python3 pipeline/build.py --geonames .cache/geonames
       - name: Save the extended schedule
         run: |
           if [ -n "$(git status --porcelain data/)" ]; then

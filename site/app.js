@@ -1,25 +1,31 @@
-/* Radius: the daily near-places game. Plain JavaScript, no build step.
+/* Radius and Relay: daily near-places games. Plain JavaScript, no build step.
    Routes (plain hashes, so they survive any host):
-            #                       home
-            #play-india             today's sheet
-            #play-india-2026-12-20  a past sheet (practice)
-            #practice-india         list of past sheets                      */
+            #                             all games (Kahaan, Radius, Relay)
+            #radius  #relay               a game's front page
+            #play-india                   today's Radius sheet (india or world)
+            #play-relay-india             today's Relay sheet (relay-india or relay-world)
+            #play-india-2026-12-20        a past sheet (practice)
+            #practice-india               list of past sheets                 */
 (function () {
   'use strict';
 
   var C = window.RadiusConfig || {};
   var TX = window.RadiusText;
   var G = window.RadiusGeo;
-  var MODES = ['india', 'world'];
+  var GAMES = { radius: ['india', 'world'], relay: ['relay-india', 'relay-world'] };
+  var KAHAAN = 'https://kahaan-game.github.io/kahan/';
+  var MAX_HOPS = 30;
+  function gameOf(mode) { return mode.indexOf('relay-') === 0 ? 'relay' : 'radius'; }
+  function area(mode) { return mode.replace('relay-', ''); }
   var DATA = 'data/';
   var DAY_MS = 86400000, IST_MS = 19800000;
   var app = document.getElementById('app');
 
   /* ------------------------------------------------------------ storage */
-  var KEY = 'radius:v1';
+  var KEY = 'radius:v2';
   var store = (function () {
-    try { var s = JSON.parse(localStorage.getItem(KEY) || 'null'); if (s && s.v === 1) return s; } catch (e) { /* ignore */ }
-    return { v: 1, plays: {}, best: {} };
+    try { var s = JSON.parse(localStorage.getItem(KEY) || 'null'); if (s && s.v === 2) return s; } catch (e) { /* ignore */ }
+    return { v: 2, plays: {}, best: {} };
   })();
   if (!store.device) store.device = randomId();
   function save() { try { localStorage.setItem(KEY, JSON.stringify(store)); } catch (e) { /* private mode */ } }
@@ -99,7 +105,7 @@
     var st = R.a && R.a[a1], co = R.c && R.c[cc];
     var pick = function (x) { return x ? (lang === 'hi' && x[1] ? x[1] : x[0]) : ''; };
     var s = pick(st), c = pick(co);
-    if (mode === 'india' && cc === 'IN') return s || c;
+    if (area(mode) === 'india' && cc === 'IN') return s || c;
     return s && c ? s + ', ' + c : (s || c);
   }
   function placeName(p) { return lang === 'hi' && p.hi ? p.hi : p.name; }
@@ -142,17 +148,65 @@
   }
 
   /* ------------------------------------------------------------ scoring */
+  // Radius: a pick's rank is how many reference cities are closer to the
+  // target than it is. pack.near holds the 100 closest, nearest first.
+  function rankIn(near, d, id) {
+    var n = 0;
+    for (var i = 0; i < near.length; i++) {
+      if (near[i][6] >= d) break;
+      if (near[i][0] !== id) n++;
+    }
+    return n;
+  }
   function scorePicks(pack, picks) {
     var total = 0;
     var rows = picks.map(function (p) {
       var d = G.dist(pack.lat, pack.lon, p.lat, p.lon);
-      var pts = G.points(d, pack.cutoff);
+      var rank = rankIn(pack.near, d, p.id);
+      var pts = G.points(rank);
       total += pts;
-      return { p: p, d: d, pts: pts };
+      return { p: p, d: d, rank: rank, pts: pts };
     });
     return { rows: rows, total: total };
   }
+  // The distance at which a pick stops earning `min` points.
+  function ringFor(near, min) {
+    var r = 0;
+    while (r + 1 < near.length && G.points(r + 1) >= min) r++;
+    return near[Math.min(r, near.length - 1)][6];
+  }
+  var RINGS = [75, 50, 25, 10];
+
+  // Relay: rank of a hop among reference cities of the mode's size.
+  function refsFor(mode) {
+    return getJSON('refs.json').then(function (R) {
+      var min = (meta.rankPopulation && meta.rankPopulation[mode]) || R.pop;
+      if (!R.__by) R.__by = {};
+      if (!R.__by[min]) {
+        var lat = [], lon = [], id = [];
+        for (var i = 0; i < R.id.length; i++) if (R.people[i] >= min) { lat.push(R.lat[i]); lon.push(R.lon[i]); id.push(R.id[i]); }
+        R.__by[min] = { lat: lat, lon: lon, id: id, pop: min };
+      }
+      return R.__by[min];
+    });
+  }
+  function hopRank(refs, from, to, d) {
+    var n = 0;
+    for (var i = 0; i < refs.id.length; i++) {
+      if (refs.id[i] === from.id || refs.id[i] === to.id) continue;
+      if (G.dist(from.lat, from.lon, refs.lat[i], refs.lon[i]) < d) n++;
+    }
+    return n;
+  }
+  function relayScore(rec) {
+    var s = 0, km = 0;
+    (rec.hops || []).forEach(function (h) { s += h.pts; km += h.d; });
+    return { total: s, km: km, hops: (rec.hops || []).length };
+  }
+
   function fmtKm(d) { return d < 10 ? (Math.round(d * 10) / 10).toFixed(1) : String(Math.round(d)); }
+  function fmtPop(n) { return lang === 'hi' ? (n >= 100000 ? num(n / 100000) + ' लाख' : num(n)) : n.toLocaleString('en-US'); }
+  function hopsText(n) { return n === 1 ? t('hop1') : t('hopsN', { n: num(n) }); }
   function band(pct) {
     if (pct == null) return null;
     for (var i = 0; i < TX.bands.length; i++) if (pct >= TX.bands[i].min) return TX.bands[i];
@@ -165,6 +219,10 @@
       s += !r || r.pts === 0 ? '○' : r.pts >= 60 ? '●' : '◐';
     }
     return s;
+  }
+  function relayDots(rec) {
+    var s = (rec.hops || []).map(function (h) { return h.pts === 10 ? '●' : '◐'; }).join('');
+    return s + (rec.broke ? '✕' : '');
   }
 
   /* ------------------------------------------------------------ score server */
@@ -194,44 +252,19 @@
   }
   function daysText(n) { return n === 1 ? t('day') : t('days', { n: num(n) }); }
 
-  /* ------------------------------------------------------------ map */
-  var S = 360, HALF = 180, EDGE = 174;
-  function pathAttr(d, cls, extra) { return d ? '<path class="' + cls + '" d="' + d + '"' + (extra || '') + '/>' : ''; }
-  function drawMap(pack, picks, o) {
-    var m = pack.map || { h: pack.cutoff * 1.18 };
-    var h = m.h, sc = HALF / h;
-    var NS = ' vector-effect="non-scaling-stroke"';
-    var out = [];
-    var label = o.results ? (lang === 'hi' ? 'मानचित्र: आपकी चुनी जगहें और सबसे पास की छूटी जगहें, ' : 'Chart: your picks and the closest places you missed, with contour rings to the ') + t('cutoff', { km: fmtKm(pack.cutoff) })
-      : (lang === 'hi' ? 'मानचित्र: लक्ष्य और आपकी चुनी जगहें' : 'Chart: the target and your picks');
-    out.push('<svg class="map' + (o.reveal ? ' reveal' : '') + '" role="img" aria-label="' + esc(label) + '" viewBox="0 0 ' + S + ' ' + S + '" width="' + S + '" height="' + S + '">');
-    out.push('<rect width="' + S + '" height="' + S + '" fill="var(--water)"/>');
-    out.push('<g transform="translate(' + HALF + ' ' + HALF + ') scale(' + sc.toFixed(5) + ')">');
-    if (m.landEdge) {
-      out.push(pathAttr(m.landEdge, 'ripple', NS + ' stroke-width="10" opacity=".10"'));
-      out.push(pathAttr(m.landEdge, 'ripple', NS + ' stroke-width="5" opacity=".18"'));
-      out.push(pathAttr(m.landEdge, 'ripple', NS + ' stroke-width="2.2" opacity=".28"'));
+  /* ------------------------------------------------------------ sonar chart */
+  // A round chart centred on one place, drawn with an azimuthal equidistant
+  // projection: every ring is an exact distance. No coastlines or borders.
+  var S = 360, CX = 180, RD = 154, EDGE = 148;
+  function sonar(o) {
+    var h = Math.max(o.h, 1), sc = RD / h;
+    var out = [], labels = [], boxes = [[CX - 10, CX - 12, CX + 10, CX + 8]];
+    function px(lat, lon) {
+      var p = G.project(o.lat, o.lon, lat, lon);
+      var x = p[0] * sc, y = -p[1] * sc, r = Math.sqrt(x * x + y * y), off = false;
+      if (r > EDGE) { x *= EDGE / r; y *= EDGE / r; off = true; }
+      return [CX + x, CX + y, off];
     }
-    if (m.land) out.push(pathAttr(m.land, 'land', ' fill-rule="evenodd"'));
-    else if (!m.landEdge) out.push('<rect class="land" x="' + -h + '" y="' + -h + '" width="' + 2 * h + '" height="' + 2 * h + '"/>');
-    out.push(pathAttr(m.lakes, 'lake', ' fill-rule="evenodd"'));
-    out.push(pathAttr(m.states, 'state', NS));
-    out.push(pathAttr(m.rivers, 'river', NS));
-    out.push(pathAttr(m.borders, 'border', NS));
-    out.push('</g>');
-    if (m.landEdge || m.lakesEdge) {
-      out.push('<g filter="url(#rough)"><g transform="translate(' + HALF + ' ' + HALF + ') scale(' + sc.toFixed(5) + ')">');
-      out.push(pathAttr(m.landEdge, 'coast', NS));
-      out.push(pathAttr(m.lakesEdge, 'coast', NS + ' stroke-width=".8"'));
-      out.push('</g></g>');
-    }
-    // grid
-    out.push('<path class="grid" d="M0 90H360M0 180H360M0 270H360M90 0V360M180 0V360M270 0V360"/>');
-
-    var boxes = [[HALF - 10, HALF - 12, HALF + 10, HALF + 8]];
-    var labels = [];
-    // Put a label beside its point where it overlaps least; a missed-place
-    // label that cannot find clear space is left off (the list below names it).
     function place(x, y, text, cls, optional) {
       var w = text.length * 5.9 + 4;
       var spots = [
@@ -256,61 +289,107 @@
       boxes.push(best[3]);
       labels.push('<text class="lbl ' + (cls || '') + '" x="' + best[0].toFixed(1) + '" y="' + best[1].toFixed(1) + '" text-anchor="' + best[2] + '">' + esc(text) + '</text>');
     }
-    function px(lat, lon) {
-      var p = G.project(pack.lat, pack.lon, lat, lon);
-      var x = p[0] * sc, y = -p[1] * sc, off = false;
-      var mx = Math.max(Math.abs(x), Math.abs(y));
-      if (mx > EDGE) { x *= EDGE / mx; y *= EDGE / mx; off = true; }
-      return [HALF + x, HALF + y, off];
-    }
+    function polar(a, r) { return [CX + r * Math.sin(a * Math.PI / 180), CX - r * Math.cos(a * Math.PI / 180)]; }
 
-    if (o.results) {
-      var cr = pack.cutoff * sc;
+    out.push('<svg class="map sonar' + (o.reveal ? ' reveal' : '') + '" role="img" aria-label="' + esc(o.aria) + '" viewBox="0 0 ' + S + ' ' + S + '" width="' + S + '" height="' + S + '">');
+    out.push('<rect class="sheet" width="' + S + '" height="' + S + '"/>');
+    out.push('<circle class="disc" cx="180" cy="180" r="' + RD + '"/>');
+    // score zones, tinted darker toward the centre
+    if (o.zones) {
       out.push('<g class="ink">');
-      for (var k = 1; k <= 4; k++) out.push('<circle class="ring' + (k === 4 ? ' cut' : '') + '" cx="180" cy="180" r="' + (cr * k / 4).toFixed(1) + '"/>');
-      for (k = 1; k <= 4; k++) {
-        var lbl = fmtKm(pack.cutoff * k / 4) + (k === 4 ? ' ' + t('km') : '');
-        out.push('<text class="ringlabel" x="183" y="' + (HALF - cr * k / 4 + 10).toFixed(1) + '">' + esc(lbl) + '</text>');
+      o.zones.forEach(function (z) { out.push('<circle class="zone" cx="180" cy="180" r="' + Math.min(RD, z.r * sc).toFixed(1) + '"/>'); });
+      out.push('</g>');
+    }
+    // bearings and rim ticks
+    var g = '';
+    for (var a = 0; a < 360; a += 30) { var e = polar(a, RD); g += 'M180 180L' + e[0].toFixed(1) + ' ' + e[1].toFixed(1); }
+    out.push('<path class="bear" d="' + g + '"/>');
+    g = '';
+    for (a = 0; a < 360; a += 5) {
+      var len = a % 30 === 0 ? 8 : a % 10 === 0 ? 5 : 2.5, p1 = polar(a, RD), p2 = polar(a, RD + len);
+      g += 'M' + p1[0].toFixed(1) + ' ' + p1[1].toFixed(1) + 'L' + p2[0].toFixed(1) + ' ' + p2[1].toFixed(1);
+    }
+    out.push('<path class="tick" d="' + g + '"/>');
+    out.push('<circle class="rim" cx="180" cy="180" r="' + RD + '"/>');
+    [['N', 0], ['E', 90], ['S', 180], ['W', 270]].forEach(function (c) {
+      var q = polar(c[1], RD + 16);
+      out.push('<text class="card" x="' + q[0].toFixed(1) + '" y="' + (q[1] + 4).toFixed(1) + '" text-anchor="middle">' + c[0] + '</text>');
+    });
+    // rings
+    out.push('<g class="ink">');
+    (o.rings || []).forEach(function (rg) {
+      var r = rg.r * sc;
+      if (r > RD + 0.5) return;
+      out.push('<circle class="ring' + (rg.cls ? ' ' + rg.cls : '') + '" cx="180" cy="180" r="' + r.toFixed(1) + '"/>');
+      if (rg.label) {
+        var q = polar(rg.at || 22, r);
+        out.push('<text class="ringlabel" x="' + q[0].toFixed(1) + '" y="' + (q[1] + 3).toFixed(1) + '" text-anchor="middle">' + esc(rg.label) + '</text>');
+        boxes.push([q[0] - 9, q[1] - 6, q[0] + 9, q[1] + 5]);
       }
-      out.push('</g>');
-    }
-
-    var missLabels = null;
-    var pins = picks.map(function (r) { var q = px(r.p.lat, r.p.lon); return { r: r, x: q[0], y: q[1], off: q[2] }; });
-    if (o.results) {
-      out.push('<g class="ink late">');
-      pins.forEach(function (q) { out.push('<path class="line" d="M180 180L' + q.x.toFixed(1) + ' ' + q.y.toFixed(1) + '"/>'); });
-      out.push('</g>');
-      var picked = {};
-      picks.forEach(function (r) { picked[r.p.id] = 1; });
-      var missed = pack.near.filter(function (n) { return !picked[n[0]]; }).slice(0, 5);
-      missed.forEach(function (n) {
-        var q = px(n[4], n[5]);
-        out.push('<circle class="miss" cx="' + q[0].toFixed(1) + '" cy="' + q[1].toFixed(1) + '" r="3.5"/>');
-        boxes.push([q[0] - 4, q[1] - 4, q[0] + 4, q[1] + 4]);
+    });
+    out.push('</g>');
+    // faint contacts: other cities on the chart
+    if (o.contacts && o.contacts.length) {
+      g = '';
+      o.contacts.forEach(function (c) {
+        var q = px(c[0], c[1]);
+        if (!q[2]) g += '<circle cx="' + q[0].toFixed(1) + '" cy="' + q[1].toFixed(1) + '" r="1.3"/>';
       });
-      missLabels = missed.map(function (n) { var q = px(n[4], n[5]); return [q[0], q[1], placeName({ name: n[1], hi: n[2] }) + ' ' + fmtKm(n[6])]; });
+      out.push('<g class="contact ink late">' + g + '</g>');
     }
-    pins.forEach(function (q) {
-      var zero = o.results && q.r.pts === 0;
-      out.push('<circle class="pick' + (zero ? ' zero' : '') + '" cx="' + q.x.toFixed(1) + '" cy="' + q.y.toFixed(1) + '" r="4.2"/>');
-      boxes.push([q.x - 5, q.y - 5, q.x + 5, q.y + 5]);
+    // lines from the centre (Radius) or the path (Relay)
+    var pts = (o.picks || []).map(function (k) { var q = px(k.lat, k.lon); return { k: k, x: q[0], y: q[1], off: q[2] }; });
+    out.push('<g class="ink late">');
+    if (o.path) {
+      var d = 'M180 180';
+      pts.forEach(function (q) { if (!q.k.broke) d += 'L' + q.x.toFixed(1) + ' ' + q.y.toFixed(1); });
+      out.push('<path class="path" d="' + d + '"/>');
+      var br = pts.filter(function (q) { return q.k.broke; })[0];
+      if (br) {
+        var prev = pts.filter(function (q) { return !q.k.broke; }).slice(-1)[0];
+        out.push('<path class="path broke" d="M' + (prev ? prev.x.toFixed(1) + ' ' + prev.y.toFixed(1) : '180 180') + 'L' + br.x.toFixed(1) + ' ' + br.y.toFixed(1) + '"/>');
+      }
+    } else {
+      pts.forEach(function (q) { out.push('<path class="line" d="M180 180L' + q.x.toFixed(1) + ' ' + q.y.toFixed(1) + '"/>'); });
+    }
+    out.push('</g>');
+    // missed cities
+    (o.missed || []).forEach(function (m) {
+      var q = px(m.lat, m.lon);
+      out.push('<circle class="miss ink late" cx="' + q[0].toFixed(1) + '" cy="' + q[1].toFixed(1) + '" r="3.5"/>');
+      boxes.push([q[0] - 4, q[1] - 4, q[0] + 4, q[1] + 4]);
+      m.q = q;
     });
-    pins.forEach(function (q) {
-      var txt = placeName(q.r.p) + (o.results ? ' ' + fmtKm(q.r.d) : '') + (q.off ? ' →' : '');
-      place(q.x, q.y, txt);
+    // pings
+    pts.forEach(function (q, i) {
+      var k = q.k, x = q.x.toFixed(1), y = q.y.toFixed(1);
+      if (k.broke) {
+        out.push('<path class="cross" d="M' + (q.x - 4.5).toFixed(1) + ' ' + (q.y - 4.5).toFixed(1) + 'l9 9m0 -9l-9 9"/>');
+      } else {
+        out.push('<circle class="halo' + (k.isNew ? ' new' : '') + '" cx="' + x + '" cy="' + y + '" r="8"/>');
+        out.push('<circle class="pick' + (k.zero ? ' zero' : '') + '" cx="' + x + '" cy="' + y + '" r="4.2"/>');
+        if (k.num) out.push('<text class="num" x="' + x + '" y="' + (q.y + 2.6).toFixed(1) + '" text-anchor="middle">' + k.num + '</text>');
+      }
+      boxes.push([q.x - 6, q.y - 6, q.x + 6, q.y + 6]);
     });
-    if (missLabels) missLabels.forEach(function (m) { place(m[0], m[1], m[2], 'miss-l', true); });
+    pts.forEach(function (q) { if (q.k.label) place(q.x, q.y, q.k.label + (q.off ? ' →' : ''), q.k.broke ? 'bad' : ''); });
+    (o.missed || []).forEach(function (m) { if (m.label) place(m.q[0], m.q[1], m.label, 'miss-l', true); });
+    if (o.centerLabel) place(CX, CX + 4, o.centerLabel, 'ctr');
     out.push(labels.join(''));
-    // target: a triangulation point
+    // centre mark
     out.push('<path class="trig" d="M180 171L188 185L172 185Z"/><circle class="trigdot" cx="180" cy="180.6" r="1.8"/>');
-    // north and scale
-    out.push('<g class="north"><path d="M342 30V12M342 12l-4 7h8z" stroke="var(--ink)" fill="var(--ink)" stroke-width="1"/><text x="342" y="44" text-anchor="middle">N</text></g>');
-    var nice = niceKm(h / 2.2);
+    // sweep, once, on reveal
+    if (o.reveal) {
+      var e1 = polar(0, RD), e2 = polar(-50, RD);
+      out.push('<g class="sweep"><path d="M180 180L' + e2[0].toFixed(1) + ' ' + e2[1].toFixed(1) + 'A' + RD + ' ' + RD + ' 0 0 1 ' + e1[0].toFixed(1) + ' ' + e1[1].toFixed(1) + 'Z"/><path class="edge" d="M180 180L' + e1[0].toFixed(1) + ' ' + e1[1].toFixed(1) + '"/></g>');
+    }
+    // scale bar, bottom left corner
+    var nice = niceKm(h * 0.4);
+    while (nice * sc > 62 && nice > 1) nice = niceKm(nice / 2.01);
     var bar = nice * sc;
-    out.push('<g class="scale"><rect x="12" y="340" width="' + bar.toFixed(1) + '" height="4" fill="var(--paper)" stroke="var(--text)" stroke-width=".8"/>' +
-      '<rect x="12" y="340" width="' + (bar / 2).toFixed(1) + '" height="4" fill="var(--text)"/>' +
-      '<text x="12" y="336">0</text><text x="' + (12 + bar).toFixed(1) + '" y="336" text-anchor="middle">' + esc(fmtKm(nice) + ' ' + t('km')) + '</text></g>');
+    out.push('<g class="scale"><rect x="10" y="344" width="' + bar.toFixed(1) + '" height="4" fill="var(--paper)" stroke="var(--text)" stroke-width=".8"/>' +
+      '<rect x="10" y="344" width="' + (bar / 2).toFixed(1) + '" height="4" fill="var(--text)"/>' +
+      '<text x="10" y="339">' + esc(fmtKm(nice) + ' ' + t('km')) + '</text></g>');
     out.push('</svg>');
     return out.join('');
   }
@@ -319,35 +398,92 @@
     return (f >= 5 ? 5 : f >= 2 ? 2 : 1) * p;
   }
 
+  function radiusChart(pack, rows, o) {
+    var near = pack.near, k = Math.min(34, near.length - 1);
+    var outer = ringFor(near, 10);
+    var h = near[k][6] * 1.15;
+    var picked = {};
+    rows.forEach(function (r) { picked[r.p.id] = 1; });
+    var opt = { lat: pack.lat, lon: pack.lon, reveal: o.reveal };
+    if (o.results) {
+      var far = 0;
+      rows.forEach(function (r) { far = Math.max(far, r.d); });
+      h = Math.min(Math.max(outer * 1.12, far * 1.06), near[near.length - 1][6] * 1.05);
+      var missed = near.filter(function (n) { return !picked[n[0]]; }).slice(0, 5);
+      var mset = {};
+      missed.forEach(function (n) { mset[n[0]] = 1; });
+      opt.zones = RINGS.map(function (m) { return { r: ringFor(near, m) }; }).reverse();
+      opt.rings = RINGS.map(function (m, i) { return { r: ringFor(near, m), label: String(m), cls: i === RINGS.length - 1 ? 'cut' : '', at: 22 + i * 9 }; });
+      opt.contacts = near.filter(function (n) { return !picked[n[0]] && !mset[n[0]]; }).map(function (n) { return [n[4], n[5]]; });
+      opt.missed = missed.map(function (n) { return { lat: n[4], lon: n[5], label: placeName({ name: n[1], hi: n[2] }) }; });
+      opt.aria = (lang === 'hi' ? 'चार्ट: आपकी चुनी जगहें, अंक-घेरे और सबसे पास के छूटे शहर' : 'Chart: your picks, the score rings, and the closest cities you missed');
+    } else {
+      opt.rings = [0.25, 0.5, 0.75].map(function (f) { return { r: h * f, cls: 'faint' }; });
+      opt.aria = (lang === 'hi' ? 'चार्ट: लक्ष्य और आपकी चुनी जगहें' : 'Chart: the target and your picks');
+    }
+    opt.h = h;
+    opt.picks = rows.map(function (r, i) {
+      return { lat: r.p.lat, lon: r.p.lon, zero: o.results && r.pts === 0, isNew: o.newId === r.p.id,
+        label: placeName(r.p) + (o.results ? ' ' + fmtKm(r.d) : '') };
+    });
+    return sonar(opt);
+  }
+
+  function relayChart(pack, rec, o) {
+    var hops = rec.hops || [], all = hops.slice();
+    if (rec.broke) all.push(rec.broke);
+    var far = 0;
+    all.forEach(function (x) { far = Math.max(far, G.dist(pack.lat, pack.lon, x.p.lat, x.p.lon)); });
+    var h = Math.max(far * 1.15, 25);
+    var nice = niceKm(h / 4);
+    var rings = [];
+    for (var r = nice; r < h * 0.98; r += nice) rings.push({ r: r, cls: 'faint', label: rings.length % 2 ? fmtKm(r) : '', at: 200 });
+    var many = all.length > 8;
+    return sonar({
+      lat: pack.lat, lon: pack.lon, h: h, reveal: o.reveal, path: true, rings: rings,
+      aria: lang === 'hi' ? 'चार्ट: शुरुआत से आपकी रिले का रास्ता' : 'Chart: your relay’s path from the start',
+      centerLabel: placeName(pack),
+      picks: all.map(function (x, i) {
+        var last = i === all.length - 1;
+        return { lat: x.p.lat, lon: x.p.lon, broke: x === rec.broke, isNew: o.newId === x.p.id && x !== rec.broke, num: many ? String(i + 1) : '',
+          label: (!many || last || x === rec.broke) ? placeName(x.p) : '' };
+      })
+    });
+  }
+
   /* ------------------------------------------------------------ score widgets */
-  function ruler(score) {
-    var x = 15 + 300 * score / 500, blocks = '';
+  function ruler(score, max) {
+    var x = 15 + 300 * Math.min(score, max) / max, blocks = '';
     for (var i = 0; i < 10; i++) blocks += '<rect x="' + (15 + i * 30) + '" y="' + (i % 2 ? 20 : 16) + '" width="30" height="4"/>';
     var ticks = '';
-    for (i = 0; i <= 5; i++) ticks += '<text x="' + (15 + i * 60) + '" y="38">' + num(i * 100) + '</text>';
-    return '<svg role="img" aria-label="' + esc(t('score') + ' ' + score + ' / 500') + '" viewBox="0 0 330 46" width="330" height="46" style="width:100%;height:auto">' +
+    for (i = 0; i <= 5; i++) ticks += '<text x="' + (15 + i * 60) + '" y="38">' + num(i * max / 5) + '</text>';
+    return '<svg role="img" aria-label="' + esc(t('score') + ' ' + score + ' / ' + max) + '" viewBox="0 0 330 46" width="330" height="46" style="width:100%;height:auto">' +
       '<g class="ink"><path d="M' + (x - 6) + ' 4L' + (x + 6) + ' 4L' + x + ' 14Z" fill="var(--brick)"/></g>' +
       '<rect x="15" y="16" width="300" height="8" fill="var(--paper)" stroke="var(--text)"/>' +
       '<g fill="var(--text)">' + blocks + '</g>' +
       '<g font-family="var(--sans)" font-size="10" fill="var(--muted-2)" text-anchor="middle">' + ticks + '</g></svg>';
   }
-  function dial(score) {
-    var cx = 165, cy = 150, r = 130, ticks = '';
-    for (var v = 0; v <= 500; v += 25) {
-      var a = Math.PI * (1 - v / 500), long = v % 100 === 0, r2 = r - (long ? 14 : 7);
+  function dial(score, max) {
+    var cx = 165, cy = 150, r = 130, ticks = '', step = max / 20;
+    for (var v = 0; v <= max; v += step) {
+      var a = Math.PI * (1 - v / max), long = Math.round(v / step) % 4 === 0, r2 = r - (long ? 14 : 7);
       ticks += '<line x1="' + (cx + r * Math.cos(a)).toFixed(1) + '" y1="' + (cy - r * Math.sin(a)).toFixed(1) + '" x2="' + (cx + r2 * Math.cos(a)).toFixed(1) + '" y2="' + (cy - r2 * Math.sin(a)).toFixed(1) + '" stroke="var(--ink)" stroke-width="' + (long ? 1.6 : .8) + '"/>';
-      if (long) ticks += '<text x="' + (cx + (r - 28) * Math.cos(a)).toFixed(1) + '" y="' + (cy - (r - 28) * Math.sin(a) + 4).toFixed(1) + '" text-anchor="middle">' + num(v) + '</text>';
+      if (long) ticks += '<text x="' + (cx + (r - 28) * Math.cos(a)).toFixed(1) + '" y="' + (cy - (r - 28) * Math.sin(a) + 4).toFixed(1) + '" text-anchor="middle">' + num(Math.round(v)) + '</text>';
     }
-    return '<svg role="img" aria-label="' + esc(t('score') + ' ' + score + ' / 500') + '" viewBox="0 0 330 168" width="330" height="168" style="width:100%;height:auto">' +
+    return '<svg role="img" aria-label="' + esc(t('score') + ' ' + score + ' / ' + max) + '" viewBox="0 0 330 168" width="330" height="168" style="width:100%;height:auto">' +
       '<path d="M' + (cx - r) + ' ' + cy + 'A' + r + ' ' + r + ' 0 0 1 ' + (cx + r) + ' ' + cy + 'Z" fill="var(--paper-2)" stroke="var(--ink)" stroke-width="1.6"/>' +
       '<path d="M' + (cx - r + 18) + ' ' + cy + 'A' + (r - 18) + ' ' + (r - 18) + ' 0 0 1 ' + (cx + r - 18) + ' ' + cy + '" fill="none" stroke="var(--ink)" stroke-width=".6"/>' +
       '<g font-family="var(--sans)" font-size="10" fill="var(--muted-2)">' + ticks + '</g>' +
-      '<g class="needle" data-angle="' + (180 * score / 500 - 90) + '" style="transform-origin:' + cx + 'px ' + cy + 'px;transform:rotate(-90deg)">' +
+      '<g class="needle" data-angle="' + (180 * Math.min(score, max) / max - 90) + '" style="transform-origin:' + cx + 'px ' + cy + 'px;transform:rotate(-90deg)">' +
       '<path d="M' + cx + ' ' + (cy - r + 6) + 'L' + (cx + 4) + ' ' + cy + 'L' + (cx - 4) + ' ' + cy + 'Z" fill="var(--brick)"/></g>' +
       '<circle cx="' + cx + '" cy="' + cy + '" r="6" fill="var(--ink)"/></svg>';
   }
+  function meter(score, max) { return theme === 'chart' ? dial(score, max) : ruler(score, max); }
 
   /* ------------------------------------------------------------ share card */
+  // 1080 x 1080. Radius: a sonar disc with five pings on fixed bearings, a
+  // better pick sitting nearer the centre. Relay: the run as a chain of
+  // beads. Neither shows a place name or a direction.
   function fontsReady() { return document.fonts && document.fonts.ready ? document.fonts.ready : Promise.resolve(); }
   function shareCard(info) {
     var W = 1080, c = document.createElement('canvas');
@@ -355,62 +491,115 @@
     var g = c.getContext('2d');
     var css = getComputedStyle(document.documentElement);
     var v = function (n) { return css.getPropertyValue(n).trim(); };
-    var paper = v('--paper'), ink = v('--ink'), text = v('--text'), brick = v('--brick'), muted = v('--muted');
+    var paper = v('--paper'), paper2 = v('--paper-2'), ink = v('--ink'), text = v('--text'), brick = v('--brick'), muted = v('--muted'), grid = v('--grid');
     var disp = theme === 'chart' ? '"Rozha One", Georgia, serif' : 'Spectral, Georgia, serif';
     var dispW = theme === 'chart' ? '400' : '600';
     var sans = theme === 'chart' ? '"IBM Plex Sans Devanagari", sans-serif' : 'Mukta, sans-serif';
     var deva = '"Tiro Devanagari Hindi", serif';
+    var font = function (w, px, fam) { g.font = w + ' ' + px + 'px ' + (lang === 'hi' && fam !== sans ? deva + ', ' + fam : fam); };
     g.fillStyle = paper; g.fillRect(0, 0, W, W);
-    // grain
     var rnd = mulberry(info.score * 31 + 7);
-    for (var i = 0; i < 9000; i++) { g.fillStyle = 'rgba(107,84,51,' + (rnd() * 0.09).toFixed(3) + ')'; g.fillRect(rnd() * W, rnd() * W, 2, 2); }
+    for (var i = 0; i < 9000; i++) { g.fillStyle = 'rgba(107,84,51,' + (rnd() * 0.08).toFixed(3) + ')'; g.fillRect(rnd() * W, rnd() * W, 2, 2); }
+    var top;
     if (theme === 'chart') {
-      // postage stamp: perforated edge
       g.fillStyle = '#c9b892'; g.fillRect(0, 0, W, W);
       g.fillStyle = paper; g.fillRect(40, 40, W - 80, W - 80);
       g.fillStyle = '#c9b892';
       for (var p = 40; p <= W - 40; p += 36) { [[p, 40], [p, W - 40], [40, p], [W - 40, p]].forEach(function (q) { g.beginPath(); g.arc(q[0], q[1], 11, 0, 7); g.fill(); }); }
-      g.strokeStyle = ink; g.lineWidth = 6; g.strokeRect(90, 90, W - 180, W - 180);
-      g.lineWidth = 2; g.strokeRect(108, 108, W - 216, W - 216);
-      g.fillStyle = ink; g.fillRect(108, 108, W - 216, 150);
+      g.strokeStyle = ink; g.lineWidth = 6; g.strokeRect(84, 84, W - 168, W - 168);
+      g.lineWidth = 2; g.strokeRect(100, 100, W - 200, W - 200);
+      g.fillStyle = ink; g.fillRect(100, 100, W - 200, 120);
       g.fillStyle = paper; g.textAlign = 'center';
-      g.font = dispW + ' 88px ' + disp; g.fillText(lang === 'hi' ? 'रेडियस' : 'RADIUS', W / 2, 210);
+      font(dispW, 64, disp); g.fillText(info.gameName.toUpperCase(), W / 2, 172);
+      top = 268;
     } else {
-      g.strokeStyle = ink; g.lineWidth = 4; g.strokeRect(60, 60, W - 120, W - 120);
-      g.lineWidth = 1.5; g.strokeRect(78, 78, W - 156, W - 156);
+      g.strokeStyle = ink; g.lineWidth = 4; g.strokeRect(54, 54, W - 108, W - 108);
+      g.lineWidth = 1.5; g.strokeRect(70, 70, W - 140, W - 140);
       g.fillStyle = ink; g.textAlign = 'center';
-      g.font = dispW + ' 84px ' + disp;
-      g.fillText(lang === 'hi' ? 'रेडियस' : 'R A D I U S', W / 2, 200);
-      g.fillRect(200, 236, W - 400, 2);
+      font(dispW, 70, disp);
+      g.fillText(lang === 'hi' ? info.gameName : info.gameName.toUpperCase().split('').join(' '), W / 2, 168);
+      g.fillRect(300, 196, W - 600, 2);
+      top = 252;
     }
     g.textAlign = 'center';
-    g.fillStyle = text; g.font = '500 40px ' + sans;
-    g.fillText(info.modeName + '  ·  ' + info.date + (info.practice ? '  ·  ' + t('practice') : ''), W / 2, 320);
-    // legend row for the band
-    var b = info.band;
+    g.fillStyle = text; font('500', 34, sans);
+    g.fillText(info.modeName + '  ·  ' + info.date + (info.practice ? '  ·  ' + t('practice') : ''), W / 2, top);
+
+    if (info.game === 'radius') {
+      // sonar disc
+      var cx = W / 2, cy = top + 250, R = 210;
+      g.fillStyle = paper2; g.beginPath(); g.arc(cx, cy, R, 0, Math.PI * 2); g.fill();
+      [1, 0.75, 0.5, 0.25].forEach(function (f, k) {
+        g.fillStyle = 'rgba(31,58,95,.06)'; g.beginPath(); g.arc(cx, cy, R * f, 0, Math.PI * 2); g.fill();
+        g.strokeStyle = ink; g.lineWidth = k ? 1.2 : 3; g.stroke();
+      });
+      g.strokeStyle = grid; g.lineWidth = 1.2; g.setLineDash([3, 7]);
+      for (var a = 0; a < 360; a += 30) { var ra = a * Math.PI / 180; g.beginPath(); g.moveTo(cx, cy); g.lineTo(cx + R * Math.sin(ra), cy - R * Math.cos(ra)); g.stroke(); }
+      g.setLineDash([]);
+      g.strokeStyle = ink; g.lineWidth = 2;
+      for (a = 0; a < 360; a += 10) { var rb = a * Math.PI / 180, l = a % 30 ? 8 : 16; g.beginPath(); g.moveTo(cx + R * Math.sin(rb), cy - R * Math.cos(rb)); g.lineTo(cx + (R + l) * Math.sin(rb), cy - (R + l) * Math.cos(rb)); g.stroke(); }
+      // centre mark
+      g.fillStyle = paper; g.strokeStyle = ink; g.lineWidth = 3;
+      g.beginPath(); g.moveTo(cx, cy - 16); g.lineTo(cx + 14, cy + 10); g.lineTo(cx - 14, cy + 10); g.closePath(); g.fill(); g.stroke();
+      // five pings on fixed bearings
+      info.pts.forEach(function (pt, k) {
+        var ang = (k * 72) * Math.PI / 180, rr = pt == null ? R : 30 + (R - 30) * (1 - pt / 100);
+        var x = cx + rr * Math.sin(ang), y = cy - rr * Math.cos(ang);
+        g.setLineDash([2, 6]); g.strokeStyle = text; g.lineWidth = 2;
+        if (pt != null) { g.beginPath(); g.moveTo(cx, cy); g.lineTo(x, y); g.stroke(); }
+        g.setLineDash([]);
+        if (pt == null || pt === 0) {
+          g.strokeStyle = brick; g.lineWidth = 4; g.beginPath(); g.arc(x, y, 13, 0, Math.PI * 2); g.stroke();
+        } else {
+          g.strokeStyle = brick; g.globalAlpha = .45; g.lineWidth = 3; g.beginPath(); g.arc(x, y, 26, 0, Math.PI * 2); g.stroke(); g.globalAlpha = 1;
+          g.fillStyle = brick; g.beginPath(); g.arc(x, y, 14, 0, Math.PI * 2); g.fill();
+        }
+      });
+    } else {
+      // relay: beads on a cord, 15 to a row
+      var beads = info.beads, n = beads.length, per = 15, rows = Math.max(1, Math.ceil(n / per));
+      var gap = 46, y0 = top + 120 + (2 - rows) * 34;
+      for (var row = 0; row < rows; row++) {
+        var seg = beads.slice(row * per, row * per + per), wdt = (seg.length - 1) * gap, x0 = W / 2 - wdt / 2, y = y0 + row * 80;
+        g.strokeStyle = text; g.lineWidth = 2; g.setLineDash([2, 6]);
+        g.beginPath(); g.moveTo(x0, y); g.lineTo(x0 + wdt, y); g.stroke(); g.setLineDash([]);
+        seg.forEach(function (b, k) {
+          var x = x0 + k * gap;
+          if (b === '✕') { g.strokeStyle = brick; g.lineWidth = 5; g.beginPath(); g.moveTo(x - 12, y - 12); g.lineTo(x + 12, y + 12); g.moveTo(x + 12, y - 12); g.lineTo(x - 12, y + 12); g.stroke(); return; }
+          g.fillStyle = paper; g.strokeStyle = ink; g.lineWidth = 3; g.beginPath(); g.arc(x, y, 14, 0, Math.PI * 2); g.fill(); g.stroke();
+          g.fillStyle = brick; g.beginPath();
+          if (b === '●') g.arc(x, y, 12, 0, Math.PI * 2); else g.arc(x, y, 12, Math.PI / 2, Math.PI * 1.5);
+          g.fill();
+        });
+      }
+      if (!n) { g.fillStyle = muted; font('400', 40, disp); g.fillText('—', W / 2, y0 + 12); }
+      // stats
+      g.fillStyle = text; font('500', 38, sans);
+      g.fillText(info.hopsText + '   ·   ' + info.kmText, W / 2, top + 330);
+    }
+
+    // score and band
+    var sy = info.game === 'radius' ? top + 590 : top + 520;
+    g.textAlign = 'center';
+    var b = info.band, nm = b ? (lang === 'hi' ? b.hi : b.en) : '';
+    font(dispW, info.game === 'radius' ? 120 : 190, disp);
+    var sTxt = num(info.score), sw = g.measureText(sTxt).width;
+    font('400', 44, disp);
+    var mTxt = ' / ' + num(info.max), mw = g.measureText(mTxt).width;
+    var sx = W / 2 - (sw + mw) / 2;
+    g.textAlign = 'left';
+    g.fillStyle = text; font(dispW, info.game === 'radius' ? 120 : 190, disp); g.fillText(sTxt, sx, sy);
+    g.fillStyle = muted; font('400', 44, disp); g.fillText(mTxt, sx + sw, sy);
     if (b) {
-      var nm = lang === 'hi' ? b.hi : b.en;
-      g.font = dispW + ' 62px ' + (lang === 'hi' ? deva : disp);
-      var tw = g.measureText(nm).width, x0 = W / 2 - (tw + 70) / 2;
-      g.fillStyle = b.color; g.fillRect(x0, 382, 44, 44);
-      g.strokeStyle = text; g.lineWidth = 1.5; g.strokeRect(x0, 382, 44, 44);
-      g.fillStyle = b.color; g.textAlign = 'left'; g.fillText(nm, x0 + 70, 426);
-      g.textAlign = 'center';
+      font(dispW, 50, disp);
+      var tw = g.measureText(nm).width, x1 = W / 2 - (tw + 58) / 2, by = sy + 74;
+      g.fillStyle = b.color; g.fillRect(x1, by - 36, 36, 36);
+      g.strokeStyle = text; g.lineWidth = 1.5; g.strokeRect(x1, by - 36, 36, 36);
+      g.fillStyle = b.color; g.fillText(nm, x1 + 58, by);
     }
-    g.fillStyle = text; g.font = dispW + ' 220px ' + disp;
-    g.fillText(num(info.score), W / 2, 680);
-    g.fillStyle = muted; g.font = '400 50px ' + disp; g.fillText('/ ' + num(500), W / 2, 750);
-    // five dots
-    var sx = W / 2 - 2 * 92;
-    for (i = 0; i < 5; i++) {
-      var s = info.dots.charAt(i), cx = sx + i * 92, cy = 840;
-      g.lineWidth = 4; g.strokeStyle = ink;
-      g.beginPath(); g.arc(cx, cy, 26, 0, Math.PI * 2); g.stroke();
-      if (s === '●') { g.fillStyle = brick; g.beginPath(); g.arc(cx, cy, 24, 0, Math.PI * 2); g.fill(); }
-      if (s === '◐') { g.fillStyle = brick; g.beginPath(); g.arc(cx, cy, 24, Math.PI / 2, Math.PI * 1.5); g.fill(); }
-    }
-    g.fillStyle = muted; g.font = '400 30px ' + sans;
-    g.fillText(info.url.replace(/^https?:\/\//, '').replace(/\/$/, ''), W / 2, theme === 'chart' ? 930 : 950);
+    g.textAlign = 'center';
+    g.fillStyle = muted; font('400', 28, sans);
+    g.fillText(info.url.replace(/^https?:\/\//, '').replace(/\/$/, ''), W / 2, theme === 'chart' ? 958 : 990);
     return c;
   }
   function mulberry(a) { return function () { a |= 0; a = a + 0x6D2B79F5 | 0; var x = Math.imul(a ^ a >>> 15, 1 | a); x = x + Math.imul(x ^ x >>> 7, 61 | x) ^ x; return ((x ^ x >>> 14) >>> 0) / 4294967296; }; }
@@ -423,24 +612,49 @@
     if (b) b.onclick = function () { lang = lang === 'hi' ? 'en' : 'hi'; store.lang = lang; save(); applyTheme(); route(); };
   }
   function foot() { return '<p class="foot">' + esc(t('attribution')) + ' <a href="https://www.geonames.org/" rel="noopener">geonames.org</a></p>'; }
+  function emblem(kind) {
+    if (kind === 'relay') return '<svg class="emblem" viewBox="0 0 64 64" aria-hidden="true"><circle cx="32" cy="32" r="29" fill="none" stroke="currentColor" stroke-width="1.4"/><path d="M14 42L25 30L36 36L50 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-dasharray="2 3"/><circle cx="14" cy="42" r="3.4" fill="var(--paper)" stroke="currentColor" stroke-width="1.4"/><circle cx="25" cy="30" r="3.4" fill="var(--brick)"/><circle cx="36" cy="36" r="3.4" fill="var(--brick)"/><circle cx="50" cy="20" r="3.4" fill="var(--brick)"/></svg>';
+    if (kind === 'kahaan') return '<svg class="emblem" viewBox="0 0 64 64" aria-hidden="true"><circle cx="32" cy="32" r="29" fill="none" stroke="currentColor" stroke-width="1.4"/><rect x="18" y="17" width="28" height="30" fill="none" stroke="currentColor" stroke-width="1.4"/><path d="M22 24H42M22 29H42M22 34H36" stroke="currentColor" stroke-width="1"/><path d="M38 38a5 5 0 1 1 10 0c0 4-5 9-5 9s-5-5-5-9z" fill="var(--brick)"/></svg>';
+    return '<svg class="emblem" viewBox="0 0 64 64" aria-hidden="true"><circle cx="32" cy="32" r="29" fill="none" stroke="currentColor" stroke-width="1.4"/><circle cx="32" cy="32" r="19" fill="none" stroke="currentColor" stroke-width=".8"/><circle cx="32" cy="32" r="9" fill="none" stroke="currentColor" stroke-width=".8"/><path d="M32 24l6 11H26z" fill="var(--brick)"/></svg>';
+  }
 
-  function viewHome() {
-    var ti = todayIndex(), iso = dateOf(ti);
+  function viewHub() {
+    var iso = dateOf(todayIndex());
+    var line = function (mode) {
+      var r = store.plays[playKey(mode, iso)];
+      return r && r.done ? t(area(mode)) + ' ' + num(r.score) : '';
+    };
+    var status = function (game) { return GAMES[game].map(line).filter(Boolean).join(' · '); };
     var html = '<header class="masthead"><div class="topline"><span class="eyebrow">' + esc(fmtDate(iso)) + '</span>' + langBtn() + '</div>' +
-      '<div class="title"><svg class="compass" viewBox="0 0 64 64" aria-hidden="true"><circle cx="32" cy="32" r="29" fill="none" stroke="currentColor" stroke-width="1.4"/><circle cx="32" cy="32" r="19" fill="none" stroke="currentColor" stroke-width=".8"/><circle cx="32" cy="32" r="9" fill="none" stroke="currentColor" stroke-width=".8"/><path d="M32 24l6 11H26z" fill="var(--brick)"/></svg>' +
-      '<h1>' + esc(t('title')) + '</h1><span class="sub" lang="' + (lang === 'hi' ? 'en' : 'hi') + '">' + (lang === 'hi' ? 'Radius' : 'रेडियस') + '</span></div></header>' +
-      '<p class="tagline">' + esc(t('tagline')) + '</p><nav class="modes">';
-    MODES.forEach(function (mode) {
+      '<div class="title"><h1>' + esc(t('hubTitle')) + '</h1></div></header>' +
+      '<p class="tagline">' + esc(t('hubIntro')) + '</p><nav class="games">' +
+      '<a class="game" href="' + KAHAAN + '" rel="noopener">' + emblem('kahaan') + '<span class="gt"><h2>' + esc(t('kahaan')) + '</h2><span class="note">' + esc(t('kahaanNote')) + '</span></span><span class="arrow" aria-hidden="true">↗</span></a>' +
+      ['radius', 'relay'].map(function (game) {
+        var st = status(game);
+        return '<a class="game" href="#' + game + '">' + emblem(game) + '<span class="gt"><h2>' + esc(t(game)) + '</h2><span class="note">' + esc(t(game + 'Note')) + '</span>' +
+          (st ? '<span class="meta">' + esc(t('played', { score: st })) + '</span>' : '') + '</span><span class="arrow" aria-hidden="true">›</span></a>';
+      }).join('') + '</nav><div class="homefoot"><p class="note">' + esc(t('nextSheet')) + '</p>' + foot() + '</div>';
+    render(html);
+    bindLang();
+    retryPending();
+  }
+
+  function viewGame(game) {
+    var ti = todayIndex(), iso = dateOf(ti);
+    var html = '<header class="masthead"><div class="topline"><a class="backlink" href="#">‹ ' + esc(t('allGames')) + '</a>' + langBtn() + '</div>' +
+      '<div class="title">' + emblem(game) + '<h1>' + esc(t(game)) + '</h1><span class="sub" lang="' + (lang === 'hi' ? 'en' : 'hi') + '">' + esc(lang === 'hi' ? TX.en[game] : TX.hi[game]) + '</span></div></header>' +
+      '<p class="tagline">' + esc(t(game === 'relay' ? 'relayTagline' : 'tagline')) + '</p><nav class="modes">';
+    GAMES[game].forEach(function (mode) {
       var r = store.plays[playKey(mode, iso)], st = streak(mode);
-      var status = r && r.done ? t('played', { score: num(r.score) }) : r && r.picks && r.picks.length ? t('resume') : t('play');
-      html += '<a class="mode" href="#play-' + mode + '"><h2>' + esc(t(mode)) + '</h2>' +
+      var status = r && r.done ? t('played', { score: num(r.score) }) : r && ((r.picks && r.picks.length) || (r.hops && r.hops.length)) ? t('resume') : t('play');
+      html += '<a class="mode" href="#play-' + mode + '"><h2>' + esc(t(area(mode))) + '</h2>' +
         '<span class="go btn' + (r && r.done ? '' : ' primary') + '">' + esc(status) + '</span>' +
-        '<span class="note">' + esc(t(mode + 'Note')) + '</span>' +
+        '<span class="note">' + esc(t(game === 'relay' ? mode + 'Note' : mode + 'Note')) + '</span>' +
         '<span class="meta"><span>' + esc(t('sheet', { n: num(ti + 1) })) + '</span>' +
         (st.now || st.best ? '<span>' + esc(t('streak')) + ': ' + esc(daysText(st.now)) + (st.best > st.now ? ' (' + esc(t('best', { n: num(st.best) })) + ')' : '') + '</span>' : '') +
         '</span></a>';
     });
-    html += '</nav><div class="btnrow"><a class="btn" href="#practice-india">' + esc(t('practice')) + '</a></div>' +
+    html += '</nav><div class="btnrow"><a class="btn" href="#practice-' + GAMES[game][0] + '">' + esc(t('practice')) + '</a></div>' +
       '<div class="homefoot"><p class="note">' + esc(t('nextSheet')) + '</p>' + foot() + '</div>';
     render(html);
     bindLang();
@@ -448,17 +662,17 @@
   }
 
   function viewPractice(mode) {
-    var ti = todayIndex();
-    var html = '<header class="masthead"><div class="topline"><a class="backlink" href="#">‹ ' + esc(t('back')) + '</a>' + langBtn() + '</div></header>' +
+    var ti = todayIndex(), game = gameOf(mode);
+    var html = '<header class="masthead"><div class="topline"><a class="backlink" href="#' + game + '">‹ ' + esc(t(game)) + '</a>' + langBtn() + '</div></header>' +
       '<h1 style="font-size:40px">' + esc(t('practice')) + '</h1><p class="note">' + esc(t('practiceIntro')) + '</p>' +
-      '<nav class="tabs">' + MODES.map(function (m) { return '<a href="#practice-' + m + '"' + (m === mode ? ' aria-current="page"' : '') + '>' + esc(t(m)) + '</a>'; }).join('') + '</nav>';
+      '<nav class="tabs">' + GAMES[game].map(function (m) { return '<a href="#practice-' + m + '"' + (m === mode ? ' aria-current="page"' : '') + '>' + esc(t(area(m))) + '</a>'; }).join('') + '</nav>';
     if (ti === 0) html += '<p>' + esc(t('practiceNone')) + '</p>';
     else {
       html += '<ul class="days">';
       for (var i = ti - 1; i >= Math.max(0, ti - 120); i--) {
         var iso = dateOf(i), r = store.plays[playKey(mode, iso)];
         html += '<li><a href="#play-' + mode + '-' + iso + '"><span><span class="dn">' + esc(t('sheet', { n: num(i + 1) })) + '</span> <span class="ds">' + esc(fmtDate(iso)) + '</span></span>' +
-          '<span class="ds">' + (r && r.done ? esc(num(r.score)) + ' / ' + num(500) + (r.practice ? ' · ' + esc(t('practice')) : '') : '›') + '</span></a></li>';
+          '<span class="ds">' + (r && r.done ? esc(num(r.score)) + (r.practice ? ' · ' + esc(t('practice')) : '') : '›') + '</span></a></li>';
       }
       html += '</ul>';
     }
@@ -469,65 +683,73 @@
   var current = null; // the sheet on screen
 
   function viewPlay(mode, iso, practice) {
-    var idx = indexOf(iso);
+    var idx = indexOf(iso), game = gameOf(mode);
     render('<p class="loading">' + esc(t('loading')) + '</p>');
-    targetFor(mode, idx).then(function (pack) {
+    Promise.all([targetFor(mode, idx), game === 'relay' ? refsFor(mode) : null]).then(function (a) {
+      var pack = a[0];
       var key = playKey(mode, iso);
-      var rec = store.plays[key] || (store.plays[key] = { picks: [], done: false, practice: practice });
-      current = { mode: mode, iso: iso, idx: idx, pack: pack, rec: rec, key: key, practice: practice };
-      if (rec.done) viewResults(false); else drawPlay();
+      var rec = store.plays[key] || (store.plays[key] = game === 'relay' ? { hops: [], done: false, practice: practice } : { picks: [], done: false, practice: practice });
+      current = { mode: mode, game: game, iso: iso, idx: idx, pack: pack, refs: a[1], rec: rec, key: key, practice: practice };
+      if (rec.done) viewResults(false);
+      else if (game === 'relay') drawRelay(); else drawPlay();
     }, function () {
-      render('<div class="topline"><a class="backlink" href="#">‹ ' + esc(t('back')) + '</a></div><p>' + esc(t('loadFail')) + '</p>');
+      render('<div class="topline"><a class="backlink" href="#">‹ ' + esc(t('allGames')) + '</a></div><p>' + esc(t('loadFail')) + '</p>');
     });
   }
 
   function header() {
     var c = current, p = c.pack;
     var alt = otherName(p);
-    return '<header class="masthead"><div class="topline"><a class="backlink" href="#">‹ ' + esc(t('back')) + '</a>' +
-      '<span class="eyebrow">' + esc(t(c.mode)) + ' · ' + esc(t('sheet', { n: num(c.idx + 1) })) + (c.practice ? ' · ' + esc(t('practice')) : '') + '</span></div></header>' +
+    return '<header class="masthead"><div class="topline"><a class="backlink" href="#' + c.game + '">‹ ' + esc(t(c.game)) + '</a>' +
+      '<span class="eyebrow">' + esc(t(area(c.mode))) + ' · ' + esc(t('sheet', { n: num(c.idx + 1) })) + (c.practice ? ' · ' + esc(t('practice')) : '') + '</span></div></header>' +
       '<div class="target"><h1>' + esc(placeName(p)) + '</h1>' + (alt ? '<span class="alt' + (lang === 'hi' ? ' latin' : '') + '" lang="' + (lang === 'hi' ? 'en' : 'hi') + '">' + esc(alt) + '</span>' : '') + '</div>' +
       '<div class="region">' + esc(regionName(p.a1, p.cc, c.mode)) + (c.practice ? ' · ' + esc(fmtDate(c.iso)) : '') + '</div>';
   }
+  function inputField(disabled, msg) {
+    return '<div class="field"><label for="q">' + esc(t('inputLabel')) + '</label>' +
+      '<input id="q" type="text" inputmode="search" autocomplete="off" autocapitalize="words" spellcheck="false" role="combobox" aria-expanded="false" aria-controls="sug" aria-autocomplete="list" aria-describedby="qmsg" placeholder="' + esc(t('inputHint')) + '"' + (disabled ? ' disabled' : '') + '>' +
+      '<ul class="suggest" id="sug" role="listbox" hidden></ul><span class="msg" id="qmsg" aria-live="polite">' + esc(msg || '') + '</span></div>';
+  }
 
-  function drawPlay() {
+  /* ---- Radius play */
+  function drawPlay(newId) {
     var c = current, p = c.pack, rec = c.rec;
     var rows = rec.picks.map(function (q) { return { p: q }; });
     var slots = '';
     for (var i = 0; i < 5; i++) {
       var q = rec.picks[i];
-      slots += q ? '<li><span><span class="pn">' + esc(placeName(q)) + '</span><span class="pr">' + esc(regionName(q.a1, q.cc, c.mode)) + '</span></span>' +
-        '<button class="x" data-i="' + i + '" aria-label="' + esc(t('remove', { name: placeName(q) })) + '">×</button></li>'
+      slots += q ? '<li><span><span class="pn">' + esc(placeName(q)) + '</span><span class="pr">' + esc(regionName(q.a1, q.cc, c.mode)) + '</span></span><span class="lock" aria-hidden="true">●</span></li>'
         : '<li class="empty"><span>—</span></li>';
     }
     var n = rec.picks.length;
     render(header() +
       '<p class="lede">' + esc(t('nameUpTo', { place: placeName(p) })) + '<small>' + esc(t('anyTown')) + '</small></p>' +
-      drawMap(p, rows, {}) +
-      '<div class="field"><label for="q">' + esc(t('inputLabel')) + '</label>' +
-      '<input id="q" type="text" inputmode="search" autocomplete="off" autocapitalize="words" spellcheck="false" role="combobox" aria-expanded="false" aria-controls="sug" aria-autocomplete="list" aria-describedby="qmsg" placeholder="' + esc(t('inputHint')) + '"' + (n >= 5 ? ' disabled' : '') + '>' +
-      '<ul class="suggest" id="sug" role="listbox" hidden></ul><span class="msg" id="qmsg" aria-live="polite">' + (n >= 5 ? esc(t('full')) : '') + '</span></div>' +
+      radiusChart(p, rows, { newId: newId }) +
+      inputField(n >= 5, n >= 5 ? t('full') : '') +
       '<ol class="picks">' + slots + '</ol>' +
       '<button class="btn primary" id="go"' + (n ? '' : ' disabled') + '>' + esc(n ? (n === 5 ? t('submit5') : t('submit', { n: num(n) })) : t('pickFirst')) + '</button>' +
       foot());
-    app.querySelectorAll('.picks .x').forEach(function (b) {
-      b.onclick = function () { rec.picks.splice(+b.dataset.i, 1); save(); drawPlay(); focusInput(); };
-    });
     document.getElementById('go').onclick = finish;
-    bindSearch();
+    bindSearch(function (it) {
+      if (it.id === current.pack.id) return t('isTarget');
+      if (current.rec.picks.some(function (q) { return q.id === it.id; })) return t('already');
+      return '';
+    }, function (it) {
+      if (current.rec.picks.length >= 5) return;
+      current.rec.picks.push(slim(it));
+      save();
+      drawPlay(it.id);
+      focusInput();
+    });
   }
+  function slim(it) { return { id: it.id, name: it.name, hi: it.hi, a1: it.a1, cc: it.cc, lat: it.lat, lon: it.lon }; }
   function focusInput() { var i = document.getElementById('q'); if (i && !i.disabled) i.focus(); }
 
-  function bindSearch() {
+  function bindSearch(reason, choose) {
     var input = document.getElementById('q'), list = document.getElementById('sug'), msg = document.getElementById('qmsg');
     if (!input) return;
     var items = [], active = -1, token = 0, timer = null;
     function close() { list.hidden = true; input.setAttribute('aria-expanded', 'false'); input.removeAttribute('aria-activedescendant'); active = -1; }
-    function reason(it) {
-      if (it.id === current.pack.id) return t('isTarget');
-      if (current.rec.picks.some(function (q) { return q.id === it.id; })) return t('already');
-      return '';
-    }
     function show() {
       if (!items.length) { close(); return; }
       list.innerHTML = items.map(function (it, i) {
@@ -539,13 +761,11 @@
       list.hidden = false; input.setAttribute('aria-expanded', 'true');
       if (active >= 0) input.setAttribute('aria-activedescendant', 'opt' + active);
     }
-    function choose(i) {
+    function pick(i) {
       var it = items[i];
       if (!it || reason(it)) return;
-      current.rec.picks.push({ id: it.id, name: it.name, hi: it.hi, a1: it.a1, cc: it.cc, lat: it.lat, lon: it.lon });
-      save();
-      drawPlay();
-      focusInput();
+      close();
+      choose(it);
     }
     input.addEventListener('input', function () {
       clearTimeout(timer);
@@ -564,12 +784,12 @@
       if (list.hidden) return;
       if (e.key === 'ArrowDown') { active = Math.min(items.length - 1, active + 1); show(); e.preventDefault(); }
       else if (e.key === 'ArrowUp') { active = Math.max(0, active - 1); show(); e.preventDefault(); }
-      else if (e.key === 'Enter') { if (active >= 0) choose(active); e.preventDefault(); }
+      else if (e.key === 'Enter') { if (active >= 0) pick(active); e.preventDefault(); }
       else if (e.key === 'Escape') close();
     });
     input.addEventListener('blur', function () { setTimeout(close, 150); });
     list.addEventListener('mousedown', function (e) { e.preventDefault(); });
-    list.addEventListener('click', function (e) { var li = e.target.closest('li'); if (li) choose(+li.dataset.i); });
+    list.addEventListener('click', function (e) { var li = e.target.closest('li'); if (li) pick(+li.dataset.i); });
   }
 
   function finish() {
@@ -583,37 +803,107 @@
     viewResults(true);
   }
 
+  /* ---- Relay play */
+  function lastPlace() {
+    var c = current, h = c.rec.hops;
+    return h.length ? h[h.length - 1].p : { id: c.pack.id, name: c.pack.name, hi: c.pack.hi, a1: c.pack.a1, cc: c.pack.cc, lat: c.pack.lat, lon: c.pack.lon };
+  }
+  function hopRow(h, i, from) {
+    return '<li class="' + (h.broke ? 'bad' : '') + '"><span><span class="pn">' + esc(placeName(h.p)) + '</span><span class="pr">' + esc(fmtKm(h.d)) + ' ' + esc(t('km')) + ' · ' + esc(t('closerN', { n: num(h.rank) })) +
+      (from ? ' · ' + esc(placeName(from)) + ' →' : '') + '</span></span><span class="hp">' + (h.broke ? '✕' : '+' + num(h.pts)) + '</span></li>';
+  }
+  function drawRelay(newId, note) {
+    var c = current, rec = c.rec, from = lastPlace(), s = relayScore(rec);
+    var list = rec.hops.map(function (h, i) { return hopRow(h, i); }).reverse().join('');
+    render(header() +
+      '<p class="lede">' + esc(t('nameNear', { place: placeName(from) })) +
+      '<small>' + esc(t('relayRules', { pop: fmtPop(c.refs.pop), max: num(MAX_HOPS) })) + '</small></p>' +
+      relayChart(c.pack, rec, { newId: newId }) +
+      '<div class="baton"><span class="eyebrow">' + esc(t('batonAt')) + '</span><b>' + esc(placeName(from)) + '</b>' +
+      '<span class="tallyline">' + esc(hopsText(s.hops)) + ' · ' + esc(t('kmN', { km: fmtKm(s.km) })) + ' · ' + esc(num(s.total)) + ' / ' + esc(num(MAX_HOPS * 10)) + '</span></div>' +
+      inputField(false, note || '') +
+      (list ? '<ol class="hops" reversed>' + list + '</ol>' : '') +
+      '<button class="btn" id="stop"' + (rec.hops.length ? '' : ' disabled') + '>' + esc(t('finishHere')) + '</button>' +
+      foot());
+    document.getElementById('stop').onclick = function () { endRelay('stopped'); };
+    bindSearch(function (it) {
+      if (it.id === c.pack.id || rec.hops.some(function (h) { return h.p.id === it.id; })) return t('inRelay');
+      return '';
+    }, function (it) {
+      var p = slim(it), prev = lastPlace();
+      var d = G.dist(prev.lat, prev.lon, p.lat, p.lon);
+      var rank = hopRank(c.refs, prev, p, d), pts = G.hop(rank);
+      if (!pts) {
+        rec.broke = { p: p, d: d, rank: rank, pts: 0, broke: true, from: prev.id };
+        endRelay('broke');
+        return;
+      }
+      rec.hops.push({ p: p, d: d, rank: rank, pts: pts });
+      save();
+      if (rec.hops.length >= MAX_HOPS) { endRelay('full'); return; }
+      drawRelay(p.id);
+      focusInput();
+    });
+  }
+  function endRelay(how) {
+    var c = current, rec = c.rec;
+    rec.end = how;
+    rec.score = relayScore(rec).total; rec.done = true; rec.practice = c.practice;
+    rec.at = Date.now();
+    if (!c.practice) rec.pending = true;
+    save();
+    viewResults(true);
+  }
+
+  /* ---- results (both games) */
   function viewResults(reveal) {
-    var c = current, p = c.pack, rec = c.rec;
-    var s = scorePicks(p, rec.picks);
+    var c = current, p = c.pack, rec = c.rec, relay = c.game === 'relay';
+    var s = relay ? null : scorePicks(p, rec.picks);
+    var total = relay ? relayScore(rec).total : s.total, max = relay ? MAX_HOPS * 10 : 500;
     var b = band(rec.pct);
-    var picked = {};
-    rec.picks.forEach(function (q) { picked[q.id] = 1; });
-    var missed = p.near.filter(function (n) { return !picked[n[0]]; }).slice(0, 5);
     var standing;
     if (rec.pct != null) standing = t(c.practice ? 'betterPast' : 'better', { p: num(Math.round(rec.pct)) });
     else standing = c.practice ? t('practiceRun') : (C.apiBase ? t('pending') : '');
-
-    var html = header() + drawMap(p, s.rows, { results: true, reveal: reveal }) +
-      '<div class="key"><span><svg aria-hidden="true" width="12" height="12"><path d="M6 1L11 10H1Z" fill="none" stroke="var(--ink)" stroke-width="1.4"/></svg>' + esc(t('keyTarget')) + '</span>' +
+    var key = '<div class="key"><span><svg aria-hidden="true" width="12" height="12"><path d="M6 1L11 10H1Z" fill="none" stroke="var(--ink)" stroke-width="1.4"/></svg>' + esc(t(relay ? 'keyStart' : 'keyTarget')) + '</span>' +
       '<span><svg aria-hidden="true" width="10" height="10"><circle cx="5" cy="5" r="4" fill="var(--brick)"/></svg>' + esc(t('keyPick')) + '</span>' +
-      '<span><svg aria-hidden="true" width="10" height="10"><circle cx="5" cy="5" r="3.5" fill="none" stroke="var(--muted)" stroke-width="1.2"/></svg>' + esc(t('keyMissed')) + '</span></div>' +
+      (relay ? (rec.broke ? '<span><svg aria-hidden="true" width="10" height="10"><path d="M1 1L9 9M9 1L1 9" stroke="var(--brick)" stroke-width="1.6"/></svg>' + esc(t('keyBreak')) + '</span>' : '')
+        : '<span><svg aria-hidden="true" width="10" height="10"><circle cx="5" cy="5" r="3.5" fill="none" stroke="var(--muted)" stroke-width="1.2"/></svg>' + esc(t('keyMissed')) + '</span>') + '</div>';
+
+    var body;
+    if (relay) {
+      var rs = relayScore(rec), from = { name: p.name, hi: p.hi };
+      var endLine = rec.end === 'broke' && rec.broke ? t('relayBroke', { place: placeName(rec.broke.p), from: placeName(rec.hops.length ? rec.hops[rec.hops.length - 1].p : p), n: num(rec.broke.rank) })
+        : rec.end === 'full' ? t('relayFull', { n: num(MAX_HOPS) }) : t('relayStopped', { place: placeName(lastPlace()) });
+      var all = rec.hops.slice(); if (rec.broke) all.push(rec.broke);
+      body = '<p class="endline">' + esc(endLine) + '</p>' +
+        '<div class="stats"><span><b>' + esc(num(rs.hops)) + '</b>' + esc(t('hops')) + '</span><span><b>' + esc(t('kmN', { km: fmtKm(rs.km) })) + '</b>' + esc(t('covered')) + '</span></div>' +
+        '<section class="section"><span class="eyebrow">' + esc(t('relayPath')) + '</span><ol class="hops">' +
+        '<li class="start"><span><span class="pn">' + esc(placeName(from)) + '</span><span class="pr">' + esc(t('start')) + '</span></span><span class="hp"></span></li>' +
+        all.map(function (h, i) { return hopRow(h, i); }).join('') + '</ol></section>';
+    } else {
+      body = '<table class="tally"><thead><tr><th>' + esc(t('place')) + '</th><th class="n">' + esc(t('distance')) + '</th><th class="n">' + esc(t('pts')) + '</th></tr></thead><tbody>' +
+        s.rows.map(function (r) {
+          return '<tr><td>' + esc(placeName(r.p)) + '<small>' + esc(regionName(r.p.a1, r.p.cc, c.mode)) + '</small></td><td class="n">' + esc(fmtKm(r.d)) + ' ' + esc(t('km')) + '<small>' + esc(t('closerN', { n: num(r.rank) })) + '</small></td><td class="n p">' + esc(num(r.pts)) + '</td></tr>';
+        }).join('') + '</tbody></table>' +
+        '<p class="note">' + esc(t('rankNote', { pop: fmtPop(meta.referencePopulation || 100000), place: placeName(p) })) + ' ' +
+        esc(t('ringsNote', { km: RINGS.map(function (m) { return fmtKm(ringFor(p.near, m)); }).join(', ') })) + '</p>';
+      var picked = {};
+      rec.picks.forEach(function (q) { picked[q.id] = 1; });
+      var missed = p.near.filter(function (n) { return !picked[n[0]]; }).slice(0, 5);
+      body += '<section class="section"><span class="eyebrow">' + esc(t('missed')) + '</span><ul class="missed">' +
+        missed.map(function (n) { return '<li>' + esc(placeName({ name: n[1], hi: n[2] })) + ' <span>' + esc(fmtKm(n[6])) + ' ' + esc(t('km')) + '</span></li>'; }).join('') + '</ul></section>';
+    }
+
+    var html = header() + (relay ? relayChart(p, rec, { reveal: reveal }) : radiusChart(p, s.rows, { results: true, reveal: reveal })) + key +
       '<section class="section"><span class="eyebrow">' + esc(t('score')) + '</span>' +
-      '<div class="big"><b>' + esc(num(s.total)) + '</b><span>' + esc(t('of500')) + '</span></div>' +
-      (theme === 'chart' ? dial(s.total) : ruler(s.total)) + '</section>' +
-      '<div class="band" id="band">' + bandHtml(b, standing) + '</div>' +
-      '<table class="tally"><thead><tr><th>' + esc(t('place')) + '</th><th class="n">' + esc(t('distance')) + '</th><th class="n">' + esc(t('pts')) + '</th></tr></thead><tbody>' +
-      s.rows.map(function (r) {
-        return '<tr><td>' + esc(placeName(r.p)) + '<small>' + esc(regionName(r.p.a1, r.p.cc, c.mode)) + '</small></td><td class="n">' + esc(fmtKm(r.d)) + ' ' + esc(t('km')) + '</td><td class="n p">' + esc(num(r.pts)) + '</td></tr>';
-      }).join('') + '</tbody></table>' +
-      '<p class="note">' + esc(t('cutoff', { km: fmtKm(p.cutoff) })) + '. ' + esc(t('cutoffNote')) + '</p>' +
-      '<section class="section"><span class="eyebrow">' + esc(t('missed')) + '</span><ul class="missed">' +
-      missed.map(function (n) { return '<li>' + esc(placeName({ name: n[1], hi: n[2] })) + ' <span>' + esc(fmtKm(n[6])) + ' ' + esc(t('km')) + '</span></li>'; }).join('') + '</ul></section>' +
+      '<div class="big"><b>' + esc(num(total)) + '</b><span>' + esc(t('ofMax', { max: num(max) })) + '</span></div>' +
+      meter(total, max) + '</section>' +
+      '<div class="band" id="band">' + bandHtml(b, standing) + '</div>' + body +
       '<section class="section"><span class="eyebrow">' + esc(t('share')) + '</span><img class="card" id="card" alt=""><div class="btnrow">' +
-      '<button class="btn primary" id="share">' + esc(t('share')) + '</button><button class="btn" id="copy">' + esc(t('copy')) + '</button><a class="btn" id="save" download="radius.png">' + esc(t('saveImg')) + '</a></div></section>' +
+      '<button class="btn primary" id="share">' + esc(t('share')) + '</button><button class="btn" id="copy">' + esc(t('copy')) + '</button><a class="btn" id="save" download="' + c.game + '.png">' + esc(t('saveImg')) + '</a></div></section>' +
       '<section class="section"><span class="eyebrow">' + esc(t('bands')) + '</span><div class="bandkey" id="bandkey">' + bandKey(b) + '</div></section>' +
       '<div class="btnrow">' + (c.practice ? '' : '<a class="btn" href="#practice-' + c.mode + '">' + esc(t('practiceAgain')) + '</a>') +
-      '<a class="btn" href="#">' + esc(t('back')) + '</a></div>' +
+      '<a class="btn" href="#' + c.game + '">' + esc(t(c.game)) + '</a><a class="btn" href="#">' + esc(t('allGames')) + '</a></div>' +
       (c.practice ? '' : '<p class="note">' + esc(t('nextSheet')) + '</p>') + foot();
     render(html);
     var needle = app.querySelector('.needle');
@@ -623,10 +913,11 @@
       if (!reveal || reduce) needle.style.transform = 'rotate(' + ang + 'deg)';
       else requestAnimationFrame(function () { requestAnimationFrame(function () { needle.style.transform = 'rotate(' + ang + 'deg)'; }); });
     }
-    drawCard(s);
-    document.getElementById('share').onclick = function () { doShare(s); };
-    document.getElementById('copy').onclick = function () { copyText(shareText(s), this); };
-    fetchStanding(s);
+    var info = shareInfo();
+    drawCard(info);
+    document.getElementById('share').onclick = function () { doShare(); };
+    document.getElementById('copy').onclick = function () { copyText(shareText(shareInfo()), this); };
+    fetchStanding(total);
   }
   function bandHtml(b, standing) {
     if (!b) return standing ? '<span></span><p>' + esc(standing) + '</p>' : '';
@@ -641,18 +932,18 @@
     }).join('');
   }
 
-  function fetchStanding(s) {
+  function fetchStanding(total) {
     var c = current, rec = c.rec;
     if (!C.apiBase) return;
     var ti = todayIndex(), live = !c.practice && c.idx >= ti - 1;
-    var req = live ? submitScore(c.mode, c.iso, rec.score) : rankScore(c.mode, c.iso, s.total);
+    var req = live ? submitScore(c.mode, c.iso, rec.score) : rankScore(c.mode, c.iso, total);
     req.then(function (r) {
       if (current !== c || typeof r.percentile !== 'number') return;
       rec.pct = r.percentile; rec.pending = false; save();
       var b = band(rec.pct);
       document.getElementById('band').innerHTML = bandHtml(b, t(c.practice ? 'betterPast' : 'better', { p: num(Math.round(rec.pct)) }));
       document.getElementById('bandkey').innerHTML = bandKey(b);
-      drawCard(s);
+      drawCard(shareInfo());
     }, function () {
       if (current !== c || rec.pct != null || c.practice) return;
       document.getElementById('band').innerHTML = '<span></span><p>' + esc(t('offline')) + '</p>';
@@ -661,7 +952,7 @@
   function retryPending() {
     if (!C.apiBase) return;
     var ti = todayIndex();
-    MODES.forEach(function (mode) {
+    GAMES.radius.concat(GAMES.relay).forEach(function (mode) {
       [ti, ti - 1].forEach(function (i) {
         if (i < 0) return;
         var iso = dateOf(i), r = store.plays[playKey(mode, iso)];
@@ -670,25 +961,37 @@
     });
   }
 
-  function shareInfo(s) {
-    var c = current;
-    return {
-      modeName: t(c.mode), date: fmtDate(c.iso), score: s.total, dots: dots(s.rows),
-      band: band(c.rec.pct), practice: c.practice, url: C.shareUrl || (location.origin + location.pathname)
+  function shareInfo() {
+    var c = current, rec = c.rec, relay = c.game === 'relay';
+    var info = {
+      game: c.game, gameName: t(c.game), modeName: t(area(c.mode)), date: fmtDate(c.iso), band: band(rec.pct), practice: c.practice,
+      url: C.shareUrl || (location.origin + location.pathname)
     };
+    if (relay) {
+      var rs = relayScore(rec);
+      info.score = rs.total; info.max = MAX_HOPS * 10; info.beads = relayDots(rec).split('');
+      info.dots = relayDots(rec);
+      info.hopsText = hopsText(rs.hops);
+      info.kmText = t('kmN', { km: fmtKm(rs.km) });
+    } else {
+      var s = scorePicks(c.pack, rec.picks);
+      info.score = s.total; info.max = 500; info.dots = dots(s.rows);
+      info.pts = [0, 1, 2, 3, 4].map(function (i) { return s.rows[i] ? s.rows[i].pts : null; });
+    }
+    return info;
   }
-  function shareText(s) {
-    var i = shareInfo(s);
-    var line2 = (i.band ? (lang === 'hi' ? i.band.hi : i.band.en) + ' · ' : '') + num(i.score) + '/' + num(500) + (i.practice ? ' · ' + t('practice') : '');
-    return t('title') + ' · ' + i.modeName + ' · ' + i.date + '\n' + line2 + '\n' + i.dots + '\n' + i.url;
+  function shareText(i) {
+    var line2 = (i.band ? (lang === 'hi' ? i.band.hi : i.band.en) + ' · ' : '') + num(i.score) + '/' + num(i.max) +
+      (i.game === 'relay' ? ' · ' + i.hopsText + ' · ' + i.kmText : '') + (i.practice ? ' · ' + t('practice') : '');
+    return i.gameName + ' · ' + i.modeName + ' · ' + i.date + '\n' + line2 + '\n' + i.dots + '\n' + i.url;
   }
   var cardCanvas = null;
-  function drawCard(s) {
+  function drawCard(info) {
     fontsReady().then(function () {
-      cardCanvas = shareCard(shareInfo(s));
+      cardCanvas = shareCard(info);
       var url = cardCanvas.toDataURL('image/png');
       var img = document.getElementById('card'), a = document.getElementById('save');
-      if (img) { img.src = url; img.alt = shareText(s).split('\n').slice(0, 3).join(', '); }
+      if (img) { img.src = url; img.alt = shareText(info).split('\n').slice(0, 3).join(', '); }
       if (a) a.href = url;
     });
   }
@@ -701,8 +1004,8 @@
     var ta = document.createElement('textarea'); ta.value = text; ta.style.position = 'fixed'; ta.style.opacity = '0';
     document.body.appendChild(ta); ta.select(); try { document.execCommand('copy'); } catch (e) { /* ignore */ } ta.remove();
   }
-  function doShare(s) {
-    var text = shareText(s);
+  function doShare() {
+    var info = shareInfo(), text = shareText(info);
     var btn = document.getElementById('share');
     if (!navigator.share) { copyText(text, btn); return; }
     var go = function (files) {
@@ -710,14 +1013,14 @@
       if (files && navigator.canShare && navigator.canShare({ files: files })) data.files = files;
       navigator.share(data).catch(function (e) { if (!e || e.name !== 'AbortError') copyText(text, btn); });
     };
-    if (cardCanvas && cardCanvas.toBlob) cardCanvas.toBlob(function (blob) { go(blob ? [new File([blob], 'radius.png', { type: 'image/png' })] : null); });
+    if (cardCanvas && cardCanvas.toBlob) cardCanvas.toBlob(function (blob) { go(blob ? [new File([blob], current.game + '.png', { type: 'image/png' })] : null); });
     else go(null);
   }
 
   /* ------------------------------------------------------------ router */
   function route() {
     var h = location.hash.replace(/^#\/?/, '');
-    var m = /^(play|practice)-(india|world)(?:-(\d{4}-\d{2}-\d{2}))?$/.exec(h);
+    var m = /^(play|practice)-((?:relay-)?(?:india|world))(?:-(\d{4}-\d{2}-\d{2}))?$/.exec(h);
     var ti = todayIndex(), today = dateOf(ti);
     if (m && m[1] === 'play') {
       var iso = m[3] || today, idx = indexOf(iso);
@@ -725,8 +1028,10 @@
       viewPlay(m[2], iso, iso !== today);
     } else if (m && m[1] === 'practice') {
       viewPractice(m[2]);
+    } else if (h === 'radius' || h === 'relay') {
+      viewGame(h);
     } else {
-      viewHome();
+      viewHub();
     }
   }
 

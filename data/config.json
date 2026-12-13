@@ -1,8 +1,31 @@
 {
   "epoch": "2026-12-13",
   "seed": "radius-v1",
+  "referencePopulation": 100000,
   "modes": {
-    "india": { "country": "IN", "minPopulation": 100000, "capitals": false },
-    "world": { "minPopulation": 500000, "capitals": true }
+    "india": {
+      "country": "IN",
+      "minPopulation": 100000,
+      "capitals": false,
+      "rankPopulation": 100000
+    },
+    "world": {
+      "minPopulation": 500000,
+      "capitals": true,
+      "rankPopulation": 100000
+    },
+    "relay-india": {
+      "game": "relay",
+      "country": "IN",
+      "minPopulation": 100000,
+      "capitals": false,
+      "rankPopulation": 100000
+    },
+    "relay-world": {
+      "game": "relay",
+      "minPopulation": 500000,
+      "capitals": true,
+      "rankPopulation": 500000
+    }
   }
 }

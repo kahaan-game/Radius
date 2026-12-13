@@ -1,20 +1,20 @@
 #!/usr/bin/env python3
-"""Build everything the Radius site reads, from GeoNames and Natural Earth.
+"""Build everything the Radius site reads, from GeoNames.
 
-    python3 pipeline/build.py --geonames CACHE/geonames --ne CACHE/ne
+    python3 pipeline/build.py --geonames CACHE/geonames
 
 Inputs (download them with pipeline/fetch.sh):
   GeoNames  cities1000.zip, alternateNamesV2.zip (optional), admin1CodesASCII.txt,
             countryInfo.txt                      CC BY 4.0, https://www.geonames.org
-  Natural Earth 10m GeoJSON: land, lakes, rivers_lake_centerlines  (public domain)
   data/config.json, data/targets-include.txt, data/targets-exclude.txt
   data/schedule-<mode>.json (kept and extended; days already played never change)
 
 Outputs (in site/data/):
   meta.json                 build info, epoch, mode settings
   schedule-<mode>.json      target id for each day, from the epoch
-  t/<id>.json               one pack per target: the place, its cut-off, its 50
-                            nearest places and its basemap
+  t/<id>.json               one pack per target: the place and the 100 nearest
+                            reference cities (100,000+ people), with distances
+  refs.json                 every reference city's position, for Relay hops
   names/manifest.json       autocomplete shard list
   names/<key>.json          autocomplete shards
   regions.json              admin-1 and country names (English, Hindi)
@@ -44,7 +44,8 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 # abandoned or destroyed.
 EXCLUDED_CODES = {"PPLX", "PPLH", "PPLQ", "PPLW", "PPLCH"}
 
-NEAREST = 50
+NEAREST = 100          # reference cities kept per target; rank 100+ scores nothing
+REF_POP = 100000       # a reference city has at least this many people
 SCHEDULE_DAYS = 730
 
 
@@ -182,109 +183,6 @@ def read_list(path):
     return ids
 
 
-# ------------------------------------------------------------ Natural Earth
-
-class Layer:
-    """Rings or lines in lon/lat with their bounding boxes, for quick culling."""
-
-    def __init__(self):
-        self.parts = []  # (array (n,2) lon/lat, bbox)
-
-    def add(self, coords):
-        a = np.asarray(coords, dtype=float)
-        if len(a) < 2:
-            return
-        self.parts.append((a, (a[:, 0].min(), a[:, 1].min(), a[:, 0].max(), a[:, 1].max())))
-
-    def near(self, lat, lon, dlat, dlon):
-        out = []
-        for a, (x0, y0, x1, y1) in self.parts:
-            if y1 < lat - dlat or y0 > lat + dlat:
-                continue
-            if dlon >= 180:
-                out.append(a)
-                continue
-            hit = False
-            for shift in (-360.0, 0.0, 360.0):
-                if x1 + shift >= lon - dlon and x0 + shift <= lon + dlon:
-                    hit = True
-                    break
-            if hit:
-                out.append(a)
-        return out
-
-
-def load_geojson(path, polygons):
-    layer = Layer()
-    if not path or not os.path.exists(path):
-        return layer
-    with open(path, encoding="utf-8") as f:
-        gj = json.load(f)
-    for feat in gj.get("features", []):
-        g = feat.get("geometry") or {}
-        t = g.get("type")
-        cs = g.get("coordinates") or []
-        if polygons:
-            polys = [cs] if t == "Polygon" else cs if t == "MultiPolygon" else []
-            for poly in polys:
-                for ring in poly:
-                    layer.add(ring)
-        else:
-            lines = [cs] if t == "LineString" else cs if t == "MultiLineString" else []
-            for line in lines:
-                layer.add(line)
-    return layer
-
-
-def load_ne(nedir):
-    def p(name):
-        return find(nedir, "ne_10m_%s.geojson" % name, "ne_10m_%s.json" % name) if nedir else None
-    print("Reading Natural Earth ...")
-    return {
-        "land": load_geojson(p("land"), True),
-        "lakes": load_geojson(p("lakes"), True),
-        "rivers": load_geojson(p("rivers_lake_centerlines"), False),
-    }
-
-
-def basemap(ne, lat, lon, h):
-    """Clip the Natural Earth layers to a square of half-width h km around the target."""
-    dlat = h / 111.0 * 1.6 + 0.2
-    dlon = min(180.0, dlat / max(0.05, math.cos(math.radians(min(89.0, abs(lat) + dlat)))))
-    tol = h / 450.0
-    dec = max(0, min(3, int(math.ceil(-math.log10(h / 900.0)))))
-    out = {}
-    # No political borders: the chart shows land, water and rivers only, so it
-    # takes no side on disputed boundaries.
-    for name, closed in (("land", True), ("lakes", True), ("rivers", False)):
-        fills, lines = [], []
-        for a in ne[name].near(lat, lon, dlat, dlon):
-            P = geo.project(lat, lon, a[:, 1], a[:, 0])
-            if closed:
-                ring = P[:-1] if len(P) > 3 and np.allclose(P[0], P[-1]) else P
-                clipped = geo.clip_ring(ring, h)
-                if len(clipped) >= 3:
-                    s = geo.simplify(np.vstack([clipped, clipped[:1]]), tol, closed=True)
-                    if len(s) >= 4:
-                        fills.append(s[:-1])
-                closed_line = np.vstack([ring, ring[:1]])
-                for run in geo.clip_polyline(closed_line, h):
-                    s = geo.simplify(run, tol)
-                    if len(s) >= 2:
-                        lines.append(s)
-            else:
-                for run in geo.clip_polyline(P, h):
-                    s = geo.simplify(run, tol)
-                    if len(s) >= 2:
-                        lines.append(s)
-        if closed:
-            out[name] = geo.path_d(fills, dec, True)
-            out[name + "Edge"] = geo.path_d(lines, dec, False)
-        else:
-            out[name] = geo.path_d(lines, dec, False)
-    return {k: v for k, v in out.items() if v}
-
-
 # ------------------------------------------------------------ schedule
 
 def ist_today_index(epoch):
@@ -321,7 +219,9 @@ def extend_schedule(path, eligible, seed, today_idx):
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--geonames", required=True, help="folder with the GeoNames files")
-    ap.add_argument("--ne", help="folder with the Natural Earth GeoJSON files (no map without it)")
+    ap.add_argument("--ne", help=argparse.SUPPRESS)  # accepted and ignored: the chart no longer draws land
+    ap.add_argument("--shard-max", type=int, default=2500, help="split a name shard above this many entries")
+    ap.add_argument("--shard-prefix", type=int, default=2, help="first shard key length")
     ap.add_argument("--out", default=os.path.join(ROOT, "site", "data"))
     ap.add_argument("--data", default=os.path.join(ROOT, "data"))
     ap.add_argument("--limit", type=int, default=0, help="build only this many target packs (testing)")
@@ -413,7 +313,12 @@ def main():
         for mode in modes:
             first += schedules[mode][: max(1, args.limit // len(modes))]
         targets = sorted(set(first) & set(by_id))
-    ne = load_ne(args.ne) if args.ne else None
+    ref_pop = min([cfg.get("referencePopulation", REF_POP)] +
+                  [m.get("rankPopulation", REF_POP) for m in modes.values()])
+    is_ref = np.array([r["pop"] >= ref_pop for r in places])
+    ref_idx = np.nonzero(is_ref)[0]
+    print("  %d reference cities of %d+ people" % (len(ref_idx), ref_pop))
+    rlats, rlons, rids = lats[ref_idx], lons[ref_idx], ids_arr[ref_idx]
     tdir = os.path.join(args.out, "t")
     os.makedirs(tdir, exist_ok=True)
     for old in os.listdir(tdir):
@@ -421,31 +326,37 @@ def main():
     print("Building %d target packs ..." % len(targets))
     for n, tid in enumerate(targets):
         r = by_id[tid]
-        d = geo.distances_km(r["lat"], r["lon"], lats, lons)
-        d[ids_arr == tid] = np.inf
-        order = np.argpartition(d, NEAREST)[: NEAREST + 1]
-        order = order[np.argsort(d[order])][:NEAREST]
-        cutoff = float(d[order[-1]])
+        d = geo.distances_km(r["lat"], r["lon"], rlats, rlons)
+        d[rids == tid] = np.inf
+        k = min(NEAREST, len(d) - 1)
+        order = np.argpartition(d, k)[: k + 1]
+        order = order[np.argsort(d[order])][:k]
         near = []
         for i in order:
-            p = places[int(i)]
+            p = places[int(ref_idx[int(i)])]
             near.append([p["id"], p["name"], hi_of(p), p["cc"] + "." + p["a1"],
                          round(p["lat"], 5), round(p["lon"], 5), round(float(d[i]), 2)])
         pack = {
             "id": tid, "name": r["name"], "hi": hi_of(r), "a1": r["cc"] + "." + r["a1"], "cc": r["cc"],
             "lat": round(r["lat"], 5), "lon": round(r["lon"], 5), "pop": r["pop"],
-            "cutoff": round(cutoff, 2), "near": near,
+            "near": near,
         }
-        if ne:
-            h = max(1.0, cutoff * 1.18)
-            pack["map"] = {"h": round(h, 3), **basemap(ne, r["lat"], r["lon"], h)}
         write_json(os.path.join(tdir, "%d.json" % tid), pack)
         if (n + 1) % 100 == 0:
             print("  %d / %d" % (n + 1, len(targets)))
 
     # ---- autocomplete shards
     print("Building name index ...")
-    build_names(places, hi_of, os.path.join(args.out, "names"))
+    build_names(places, hi_of, os.path.join(args.out, "names"), args.shard_max, args.shard_prefix)
+
+    # ---- reference cities for Relay: positions only, as flat arrays
+    write_json(os.path.join(args.out, "refs.json"), {
+        "pop": ref_pop,
+        "id": [int(x) for x in rids],
+        "lat": [round(float(x), 4) for x in rlats],
+        "lon": [round(float(x), 4) for x in rlons],
+        "people": [int(places[int(i)]["pop"]) for i in ref_idx],
+    })
 
     meta = {
         "built": dt.datetime.now(dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
@@ -453,6 +364,9 @@ def main():
         "modes": {m: {"targets": len(eligible[m]), "days": len(schedules[m])} for m in modes},
         "places": len(places),
         "nearest": NEAREST,
+        "referencePopulation": ref_pop,
+        "games": {m: modes[m].get("game", "radius") for m in modes},
+        "rankPopulation": {m: modes[m].get("rankPopulation", ref_pop) for m in modes},
     }
     write_json(os.path.join(args.out, "meta.json"), meta)
     print("Done.")
@@ -468,7 +382,7 @@ SHARD_MAX = 2500
 TOP_IN_PARENT = 60
 
 
-def build_names(places, hi_of, outdir):
+def build_names(places, hi_of, outdir, shard_max=2500, prefix=2):
     """Prefix shards for autocomplete.
 
     Each entry is [normalised name, shown name or "" if it is the main name, place index].
@@ -522,7 +436,7 @@ def build_names(places, hi_of, outdir):
         write_json(os.path.join(outdir, fname), {"p": table, "e": rows})
 
     def split(key, items, depth):
-        if len(items) <= SHARD_MAX or depth >= 6:
+        if len(items) <= shard_max or depth >= 6:
             emit(key, items)
             return
         children = defaultdict(list)
@@ -541,9 +455,9 @@ def build_names(places, hi_of, outdir):
 
     groups = defaultdict(list)
     for e in entries:
-        groups[e[0][:2]].append(e)
+        groups[e[0][:prefix]].append(e)
     for key, items in groups.items():
-        split(key, items, 2)
+        split(key, items, prefix)
     write_json(os.path.join(outdir, "manifest.json"), manifest)
     print("  %d shards" % len(manifest))
 

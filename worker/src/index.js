@@ -12,7 +12,7 @@
    the browser, stored here only as a salted hash and deleted after three days.
    Scores cannot be checked server-side, so the histogram trusts the browser. */
 
-const MODES = new Set(['india', 'world']);
+const MODES = new Set(['india', 'world', 'relay-india', 'relay-world']);
 const IST_MS = 19800000, DAY_MS = 86400000;
 
 function istDay(offset = 0) {
